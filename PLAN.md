@@ -49,9 +49,10 @@ The main choice: a hotel trip earns money now but uses time the quota needs. A w
 
 ### Owner's rules
 
-- PC keyboard and controller come first. Phone play uses Open Game Maker’s floating joystick and Gas. Push the joystick up to cruise, pull down to slow and reverse, and move sideways to steer proportionally. Diagonals steer while driving. Touch the lower-left zone and drag from where the stick appears. Release to centre the joystick. Release both controls to coast.
+- PC keyboard and controller come first. Phone play uses Open Game Maker’s floating joystick with Gas and Brake hold buttons. Push the joystick up to cruise, pull down to slow and reverse, and move sideways to steer proportionally. Diagonals steer while driving. Touch the lower-left zone and drag from where the stick appears. Release to centre the joystick. Release the driving controls to coast.
 - Up drives forward at cruise speed. Left and Right steer. Down slows forward motion, then immediately drives in reverse. Release the drive controls to coast to a stop.
 - Gas adds acceleration and raises the speed to the van's top speed, even when held on its own. Release Gas while holding Up to ease back to cruise. Down takes priority over Up and Gas.
+- Hold Brake to slow firmly and stay stopped, whether moving forward or backward. Brake takes priority over Up, Down and Gas, and steering still works while moving. Use Space, the controller’s left trigger or east button, or the phone’s Brake button.
 
 - Drive in first person from the left-hand driver's seat, with the windscreen frame, dashboard and steering wheel in view.
 

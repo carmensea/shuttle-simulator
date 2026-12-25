@@ -4,12 +4,12 @@ import { describe, expect, it } from 'vitest';
 
 import { AIRPORT, EAST, LANE, NORTH, PICKUP, SOUTH, clamp, distance, hitsCity, type Point } from '../src/city.js';
 import { createGame } from '../src/game.js';
-import { createRun, stepRun, trafficPoses, type DriveInput, type RunState } from '../src/sim.js';
+import { createRun, routeHint, stepRun, trafficPoses, type DriveInput, type RunState } from '../src/sim.js';
 import { DEFAULT_DESIGN, levelDesignSchema } from '../src/tuning.js';
 
 const tuning = DEFAULT_DESIGN.globals;
 const emptyRoad = { ...tuning, 'traffic.count': 0 };
-const coast = { gas: false, up: false, down: false, steer: 0 };
+const coast = { gas: false, up: false, down: false, brake: false, steer: 0 };
 const up = { ...coast, up: true };
 const down = { ...coast, down: true };
 const gas = { ...coast, gas: true };
@@ -140,6 +140,42 @@ describe('fixed-step shuttle run', () => {
     expect(run.van.speed).toBeCloseTo(-tuning['van.acceleration'] * FIXED_DT * 0.5);
     hold(run, { ...down, steer: 1 }, 45);
     expect(run.van.yaw).toBeLessThan(0);
+  });
+
+  it.each([gas, down])('brakes to zero without crossing it, stays stopped and can steer while slowing', (drive) => {
+    const run = createRun(1);
+    const braking = { up: true, down: true, gas: true, brake: true, steer: 1 };
+    hold(run, braking, 10);
+    expect(run).toMatchObject({ phase: 'ready', elapsedTicks: 0, van: { speed: 0 } });
+
+    hold(run, drive, 40);
+    const initialSpeed = run.van.speed;
+    const direction = Math.sign(initialSpeed);
+    expect(direction).toBe(drive.down ? -1 : 1);
+    hold(run, braking, 1);
+    expect(Math.abs(run.van.speed)).toBeCloseTo(Math.abs(initialSpeed) - tuning['van.braking'] * FIXED_DT);
+    expect(Math.sign(run.van.yaw)).toBe(direction);
+    for (let tick = 0; tick < 60; tick++) {
+      hold(run, braking, 1);
+      expect(run.van.speed * direction).toBeGreaterThanOrEqual(0);
+    }
+    expect(run.van.speed).toBe(0);
+    const stopped = { ...run.van };
+    hold(run, braking, 60);
+    expect(run.van).toEqual(stopped);
+    hold(run, drive, 1);
+    expect(Math.sign(run.van.speed)).toBe(direction);
+  });
+
+  it('prompts for Brake in either bay in both directions', () => {
+    const run = createRun(1);
+    for (const phase of ['pickup', 'airport'] as const) {
+      run.phase = phase;
+      for (const speed of [3, -3]) {
+        Object.assign(run.van, phase === 'pickup' ? PICKUP : AIRPORT, { speed });
+        expect(routeHint(run)).toBe('In bay. Hold Brake to stop.');
+      }
+    }
   });
 
   it('requires stopping at pick-up and visiting it before the airport can finish a run', () => {

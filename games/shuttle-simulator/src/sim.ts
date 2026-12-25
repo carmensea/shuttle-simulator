@@ -14,6 +14,7 @@ export interface DriveInput {
   up: boolean;
   down: boolean;
   gas: boolean;
+  brake: boolean;
 }
 
 export interface Van extends Point {
@@ -66,12 +67,13 @@ export function trafficPoses(state: RunState, tuning: Tuning) {
 const approach = (value: number, target: number, amount: number) =>
   value < target ? Math.min(target, value + amount) : Math.max(target, value - amount);
 
-function changeSpeed(van: Van, { up, down, gas }: DriveInput, tuning: Tuning): number {
+function changeSpeed(van: Van, { up, down, gas, brake }: DriveInput, tuning: Tuning): number {
   const { speed } = van;
   const acceleration = tuning['van.acceleration'];
   const braking = tuning['van.braking'];
   const coasting = tuning['van.coasting'] * FIXED_DT;
 
+  if (brake) return approach(speed, 0, braking * FIXED_DT);
   if (down) {
     const reverseTime = FIXED_DT - Math.max(0, speed) / braking;
     if (reverseTime <= 0) return Math.max(0, speed - braking * FIXED_DT);
@@ -120,7 +122,7 @@ function drive(state: RunState, input: DriveInput, tuning: Tuning): void {
 }
 
 export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): void {
-  if (state.phase === 'complete' || (state.phase === 'ready' && !input.up && !input.down && !input.gas)) return;
+  if (state.phase === 'complete' || (state.phase === 'ready' && (input.brake || (!input.up && !input.down && !input.gas)))) return;
   if (state.phase === 'ready') state.phase = 'pickup';
   state.elapsedTicks++;
   for (const car of state.traffic) {
@@ -151,7 +153,7 @@ export function routeHint(state: RunState): string {
   if (state.phase === 'complete') return 'Passenger dropped off. Restart to drive again.';
   const { van } = state;
   if (inZone(van, state.phase === 'pickup' ? PICKUP : AIRPORT)) {
-    return van.speed < 0 ? 'In bay. Hold Up to slow, then release.' : 'In bay. Hold Down to slow, then release.';
+    return 'In bay. Hold Brake to stop.';
   }
   if (state.phase === 'pickup') {
     return van.z < PICKUP.z - PICKUP.depth / 2

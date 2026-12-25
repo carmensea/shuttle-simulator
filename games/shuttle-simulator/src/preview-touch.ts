@@ -14,8 +14,8 @@ export function mountTouchControls(playerIndex: number, send: (frame: ActionFram
     touch: mapping.touch,
     playerIndex,
     onFrame: (frame) => {
-      const { direction, gas } = frame.actions;
-      driving = gas === true || (typeof direction === 'object' && (direction.x !== 0 || direction.y !== 0));
+      const { direction, gas, brake } = frame.actions;
+      driving = gas === true || brake === true || (typeof direction === 'object' && (direction.x !== 0 || direction.y !== 0));
       send(frame);
     },
   });
@@ -35,8 +35,9 @@ export function mountTouchControls(playerIndex: number, send: (frame: ActionFram
   }, { signal });
 
   layer.addEventListener('lostpointercapture', (event) => {
-    // The floating stick handles this itself. Gas only listens for pointerup and pointercancel.
-    if (event.target instanceof HTMLButtonElement && event.target.dataset.action === 'gas') {
+    // The floating stick handles this itself. The hold buttons need a pointercancel.
+    if (event.target instanceof HTMLButtonElement &&
+        (event.target.dataset.action === 'gas' || event.target.dataset.action === 'brake')) {
       event.target.dispatchEvent(new PointerEvent('pointercancel', { pointerId: event.pointerId }));
     }
   }, { signal });

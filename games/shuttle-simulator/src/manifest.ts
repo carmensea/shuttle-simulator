@@ -9,9 +9,10 @@ export const mapping: RigInputMapping = {
     ArrowUp: 'up', KeyW: 'up',
     ArrowDown: 'down', KeyS: 'down',
     ShiftLeft: 'gas', ShiftRight: 'gas',
+    Space: 'brake',
     KeyP: 'pause', KeyR: 'restart',
   },
-  gamepad: { direction: 'leftStick', gas: 'south', pause: 'start' },
+  gamepad: { direction: 'leftStick', gas: 'south', brake: 'l2', pause: 'start' },
   touch: 'tap',
   pointerLock: false,
 };
@@ -23,14 +24,17 @@ export const manifest: GameManifest = {
   inputs: {
     actions: {
       direction: 'stick', up: 'button', down: 'button', left: 'button', right: 'button',
-      gas: 'button', pause: 'button', restart: 'button',
+      gas: 'button', brake: 'button', pause: 'button', restart: 'button',
     },
     controls: {
       gameplay: {
         layout: 'stick',
         stickMode: 'floating',
         stick: 'direction',
-        buttons: [{ action: 'gas', icon: 'run', label: 'Gas', behavior: 'hold' }],
+        buttons: [
+          { action: 'gas', icon: 'run', label: 'Gas', behavior: 'hold' },
+          { action: 'brake', icon: 'block', label: 'Brake', behavior: 'hold' },
+        ],
       },
     },
   },

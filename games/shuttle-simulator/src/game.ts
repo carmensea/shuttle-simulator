@@ -56,7 +56,7 @@ export function createGame() {
     state: () => state,
     tuning: () => design.globals,
     step(frame?: ActionFrame) {
-      const { direction, up, down, left, right, gas, pause, restart } = frame?.actions ?? {};
+      const { direction, up, down, left, right, gas, brake, pause, restart } = frame?.actions ?? {};
       const restartPressed = restart === true && !state.restartHeld;
       const pausePressed = pause === true && !state.pauseHeld;
       state.restartHeld = restart === true;
@@ -82,6 +82,7 @@ export function createGame() {
         up: up === true || y < -0.14,
         down: down === true || y > (touch ? 0.30 : 0.14),
         gas: gas === true,
+        brake: brake === true,
       }, design.globals);
     },
   };

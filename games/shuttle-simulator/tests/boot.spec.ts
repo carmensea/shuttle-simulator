@@ -19,8 +19,8 @@ test('boots and renders, drives from the keyboard, and can pause and restart', a
   const canvas = page.getByLabel('Shuttle driving area');
   await expect(canvas).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Pick up one passenger' })).toBeVisible();
-  await expect(page.locator('#controls-help')).toContainText('Arrows or WASD. Shift for Gas, P to pause, R to restart.');
-  await expect(page.locator('#controls-help')).toContainText('D-pad or left stick. South button or right trigger for Gas, Start to pause.');
+  await expect(page.locator('#controls-help')).toContainText('Arrows or WASD. Shift for Gas, Space to brake, P to pause, R to restart.');
+  await expect(page.locator('#controls-help')).toContainText('D-pad or left stick. South button or right trigger for Gas. East button or left trigger to brake. Start to pause.');
   await page.keyboard.down('ArrowUp');
   await advance(page, 1_000);
   expect(await snapshot(page)).toMatchObject({
@@ -33,7 +33,12 @@ test('boots and renders, drives from the keyboard, and can pause and restart', a
 
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Pause' })).toBeFocused();
-  await page.keyboard.press('Enter');
+  const beforeSpace = (await snapshot(page)).state.run.van.speed;
+  await page.keyboard.down('Space');
+  await advance(page, 17);
+  const duringSpace = (await snapshot(page)).state.run.van.speed;
+  expect(beforeSpace - duringSpace).toBeCloseTo(1.6 / 60);
+  await page.keyboard.up('Space');
   await advance(page, 1_000);
   await expect(page.getByRole('status')).toHaveText('Paused.');
   await expect(page.locator('#time')).toHaveText('0.5 s');
@@ -89,6 +94,12 @@ test('drives with WASD and Shift, gives Down priority, and accepts P and R', asy
   expect(slowing.speed).toBeLessThan(boosted.speed);
   await advance(page, 500);
   expect((await snapshot(page)).state.run.van.speed).toBeLessThan(0);
+  await page.keyboard.down('Space');
+  await advance(page, 500);
+  expect((await snapshot(page)).state.run.van.speed).toBe(0);
+  await page.keyboard.up('Space');
+  await advance(page, 150);
+  expect((await snapshot(page)).state.run.van.speed).toBeLessThan(0);
   await page.keyboard.up('KeyW');
   await page.keyboard.up('KeyS');
   await page.keyboard.up('ShiftRight');
@@ -100,7 +111,7 @@ test('drives with WASD and Shift, gives Down priority, and accepts P and R', asy
   await expect(page.getByRole('status')).toHaveText(ready);
 });
 
-test('accepts D-pad, left stick, both Gas bindings and Start from a standard controller', async ({ page }) => {
+test('accepts D-pad, left stick, both Gas and Brake bindings, and Start from a standard controller', async ({ page }) => {
   test.setTimeout(90_000);
   await boot(page);
   const setPad = (axes: number[], held: number[]) => page.evaluate(({ axes, held }) => {
@@ -129,8 +140,12 @@ test('accepts D-pad, left stick, both Gas bindings and Start from a standard con
   expect(trigger.yaw).toBeLessThan(dpad.yaw);
   const backing = await stepPad([0, 0.8], [], 750);
   expect(backing.speed).toBeLessThan(0);
+  const reverseStop = await stepPad([0, 0.8], [6], 500);
+  expect(reverseStop.speed).toBe(0);
   const gas = await stepPad([0, 0], [0], 650);
   expect(gas.speed).toBeGreaterThan(0);
+  const forwardStop = await stepPad([0, 0], [0, 1], 500);
+  expect(forwardStop.speed).toBe(0);
   await stepPad([0, 0], [9], 100);
   await expect(page.getByRole('status')).toHaveText('Paused.');
   await stepPad([0, 0], [], 100);
@@ -168,14 +183,15 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
   test.describe(`touch at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
 
-    test('fits the controls and supports floating drag, Gas and release', async ({ page }) => {
+    test('fits the controls and supports floating drag, Gas, Brake and release', async ({ page }) => {
       test.setTimeout(90_000);
       await boot(page);
       const gas = page.getByRole('button', { name: 'Gas' });
+      const brake = page.getByRole('button', { name: 'Brake' });
       const stick = page.locator('[data-stick="direction"]');
       const zone = page.locator('[data-ogm-stick-zone="direction"]');
       const boxes = [];
-      for (const control of [gas, stick, page.locator('#pause'), page.locator('#restart')]) {
+      for (const control of [gas, brake, stick, page.locator('#pause'), page.locator('#restart')]) {
         await expect(control).toBeInViewport({ ratio: 1 });
         const box = (await control.boundingBox())!;
         expect(box.width).toBeGreaterThanOrEqual(44);
@@ -188,7 +204,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
         boxes.push(box);
       }
       const hud = (await page.locator('#hud').boundingBox())!;
-      for (const box of boxes.slice(0, 2)) {
+      for (const box of boxes.slice(0, 3)) {
         expect(box.y).toBeGreaterThan(hud.y + hud.height);
         expect(box.x + box.width <= viewport.width / 2 || box.x >= viewport.width / 2).toBe(true);
       }
@@ -196,13 +212,16 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       expect(zoneBox).toEqual({ x: 0, y: viewport.height / 2, width: viewport.width / 2, height: viewport.height / 2 });
       expect(zoneBox.y).toBeGreaterThan(hud.y + hud.height);
 
-      const [gasBox, stickBox] = boxes;
+      const [gasBox, brakeBox, stickBox] = boxes;
+      expect(gasBox.x).toBeGreaterThanOrEqual(zoneBox.x + zoneBox.width);
+      expect(brakeBox.x).toBeGreaterThanOrEqual(zoneBox.x + zoneBox.width);
       const cdp = await page.context().newCDPSession(page);
       const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { id: number; x: number; y: number }[]) =>
         cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
       const start = { x: Math.round(zoneBox.width * 0.8), y: Math.round(zoneBox.y + zoneBox.height * 0.4) };
       const stickAt = (dx: number, dy: number) => ({ id: 1, x: start.x + dx, y: start.y + dy });
       const gasPoint = { id: 2, x: gasBox.x + gasBox.width / 2, y: gasBox.y + gasBox.height / 2 };
+      const brakePoint = { id: 3, x: brakeBox.x + brakeBox.width / 2, y: brakeBox.y + brakeBox.height / 2 };
       const van = async () => (await snapshot(page)).state.run.van;
 
       await touch('touchStart', [stickAt(0, 0)]);
@@ -245,6 +264,18 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       expect(await stick.boundingBox()).toEqual(stickBox);
       await advance(page, 300);
       expect((await van()).steering).toBe(0);
+      await touch('touchEnd', []);
+
+      await touch('touchStart', [gasPoint]);
+      await advance(page, 300);
+      expect((await van()).speed).toBeGreaterThan(0);
+      await touch('touchStart', [gasPoint, brakePoint]);
+      await advance(page, 700);
+      expect((await van()).speed).toBe(0);
+      await touch('touchEnd', []);
+      await touch('touchStart', [gasPoint]);
+      await advance(page, 250);
+      expect((await van()).speed).toBeGreaterThan(0);
       await touch('touchEnd', []);
 
       for (const event of ['blur', 'pagehide']) {

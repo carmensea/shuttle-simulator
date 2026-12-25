@@ -32,13 +32,18 @@ describe('the build writes the files a published build needs', () => {
     });
   });
 
-  it('declares the floating stick in the default zone and hold-to-drive Gas for the host', () => {
+  it('declares the floating stick in the default zone and hold buttons for the host', () => {
     const published = gameManifestSchema.parse(readJson('manifest.json'));
+    expect(published.controlBindings?.Space).toBe('brake');
+    expect(published.inputs.actions.brake).toBe('button');
     expect(published.inputs.controls?.gameplay).toEqual({
       layout: 'stick',
       stick: 'direction',
       stickMode: 'floating',
-      buttons: [{ action: 'gas', icon: 'run', label: 'Gas', behavior: 'hold' }],
+      buttons: [
+        { action: 'gas', icon: 'run', label: 'Gas', behavior: 'hold' },
+        { action: 'brake', icon: 'block', label: 'Brake', behavior: 'hold' },
+      ],
     });
   });
 
