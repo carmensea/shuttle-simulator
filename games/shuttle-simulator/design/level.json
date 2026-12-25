@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "globals": {
+    "player.speed": 4,
+    "level.size": 12
+  },
+  "entities": {
+    "spawn_01K8ZTEMP00000000000000001": {
+      "id": "spawn_01K8ZTEMP00000000000000001",
+      "prefab": "spawn",
+      "level": "main",
+      "origin": "build",
+      "props": { "x": -3, "z": 0 }
+    },
+    "spawn_01K8ZTEMP00000000000000002": {
+      "id": "spawn_01K8ZTEMP00000000000000002",
+      "prefab": "spawn",
+      "level": "main",
+      "origin": "build",
+      "props": { "x": 3, "z": 0 }
+    }
+  }
+}

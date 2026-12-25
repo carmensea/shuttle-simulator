@@ -1,0 +1,25 @@
+{
+  "name": "shuttle-simulator",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "gameMaker": {
+    "instance": true
+  },
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "pnpm -r --if-present run build",
+    "test": "pnpm -r --if-present run test",
+    "typecheck": "pnpm -r --if-present run typecheck"
+  },
+  "pnpm": {
+    "overrides": {
+      "@gm/sdk": "file:vendor/gm-sdk-0.0.0.tgz",
+      "@ogm/contracts": "file:vendor/ogm-contracts-0.0.0.tgz",
+      "@ogm/iframe-bridge": "file:vendor/ogm-iframe-bridge-0.0.0.tgz"
+    }
+  }
+}

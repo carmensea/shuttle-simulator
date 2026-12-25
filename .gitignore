@@ -4,3 +4,40 @@ private/
 assets-local/
 CLAUDE.local.md
 .env*
+
+# Game Maker caches, captures and local settings
+.pnpm-store/
+.gm/
+.claude/
+shots/
+playwright-report/
+test-results/
+
+# Asset pack files stay in the local library.
+*.aac
+*.flac
+*.gif
+*.glb
+*.gltf
+*.jpeg
+*.jpg
+*.mp3
+*.mp4
+*.ogg
+*.png
+*.wav
+*.webm
+*.webp
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+!/vendor/*.tgz
+
+# Generated asset copies and private art references
+/games/*/public/a/
+/games/*/public/assets/
+/games/*/assets/sprite/angais-pixel-art-atlas/
+/games/*/art/master/
+/games/*/art/refs/
+/games/*/art/inbox/
