@@ -9,9 +9,10 @@ import { DEFAULT_DESIGN, levelDesignSchema } from '../src/tuning.js';
 
 const tuning = DEFAULT_DESIGN.globals;
 const emptyRoad = { ...tuning, 'traffic.count': 0 };
-const gas = { gas: true, brake: false, steer: 0 };
-const brake = { gas: false, brake: true, steer: 0 };
-const coast = { gas: false, brake: false, steer: 0 };
+const coast = { gas: false, brake: false, reverse: false, steer: 0 };
+const gas = { ...coast, gas: true };
+const brake = { ...coast, brake: true };
+const reverse = { ...coast, reverse: true };
 const hold = (state: RunState, input: DriveInput, ticks: number, knobs = emptyRoad) => {
   for (let i = 0; i < ticks; i++) stepRun(state, input, knobs);
 };
@@ -71,6 +72,7 @@ function scriptedRun(seed: number) {
     } else passing = 0;
     if (passing > 0) passing--;
     stepRun(state, {
+      ...coast,
       steer: turnToward(state, aim),
       gas: van.speed < speed - 0.2,
       brake: van.speed > speed + 0.3,
@@ -91,18 +93,33 @@ describe('fixed-step shuttle run', () => {
     expect(scriptedRun(1)).toEqual(run);
   });
 
-  it('starts on gas, builds speed, brakes, waits before reversing and steers backwards', () => {
+  it('brakes without backing up and reverses from rest on the first tick', () => {
     const run = createRun(1);
     hold(run, brake, 60);
     expect(run.elapsedTicks).toBe(0);
-    hold(run, gas, 80);
-    expect(run.van.speed).toBeGreaterThan(4);
-    const beforeBrake = run.van.z;
-    hold(run, brake, 45);
-    expect(run.van.speed).toBe(0);
-    expect(run.van.z).toBeLessThan(beforeBrake);
-    hold(run, { ...brake, steer: 1 }, 45);
+    hold(run, reverse, 1);
     expect(run.van.speed).toBeLessThan(0);
+    expect(run.phase).toBe('pickup');
+    hold(run, brake, 60);
+    expect(run.van.speed).toBe(0);
+    const stoppedZ = run.van.z;
+    hold(run, brake, 60);
+    expect(run.van.z).toBe(stoppedZ);
+  });
+
+  it('slows forward motion to zero before reversing and steers backwards', () => {
+    const run = createRun(1);
+    hold(run, gas, 80);
+    const forwardSpeed = run.van.speed;
+    expect(forwardSpeed).toBeGreaterThan(4);
+    hold(run, reverse, 1);
+    expect(run.van.speed).toBeGreaterThan(0);
+    expect(run.van.speed).toBeLessThan(forwardSpeed);
+    for (let ticks = 0; run.van.speed > 0 && ticks < 60; ticks++) hold(run, reverse, 1);
+    expect(run.van.speed).toBe(0);
+    hold(run, reverse, 1);
+    expect(run.van.speed).toBeLessThan(0);
+    hold(run, { ...reverse, steer: 1 }, 45);
     expect(run.van.yaw).toBeLessThan(0);
   });
 
@@ -135,7 +152,10 @@ describe('fixed-step shuttle run', () => {
     expect(run.van.speed).toBe(0);
     expect(hitsCity(run.van)).toBe(false);
     const crashX = run.van.x;
-    hold(run, brake, 110);
+    hold(run, reverse, 1);
+    expect(run.van.speed).toBeLessThan(0);
+    expect(run.van.x).toBeLessThan(crashX);
+    hold(run, reverse, 109);
     expect(run.van.x).toBeLessThan(crashX - 2);
     expect(run.crashContact).toBe(false);
     expect(run.crashes).toBe(1);

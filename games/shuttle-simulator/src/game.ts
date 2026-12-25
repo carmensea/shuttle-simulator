@@ -56,7 +56,7 @@ export function createGame() {
     state: () => state,
     tuning: () => design.globals,
     step(frame?: ActionFrame) {
-      const { steer, gas, brake, pause, restart } = frame?.actions ?? {};
+      const { steer, gas, brake, reverse, pause, restart } = frame?.actions ?? {};
       const restartPressed = restart === true && !state.restartHeld;
       const pausePressed = pause === true && !state.pauseHeld;
       state.restartHeld = restart === true;
@@ -75,6 +75,7 @@ export function createGame() {
         steer: typeof steer === 'object' && steer !== null ? steer.x : 0,
         gas: gas === true,
         brake: brake === true,
+        reverse: reverse === true,
       }, design.globals);
     },
   };

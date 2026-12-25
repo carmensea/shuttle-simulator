@@ -5,6 +5,7 @@ import { controls } from './tuning.js';
 export const driveButtons = [
   { action: 'gas', icon: 'run', label: 'Gas', behavior: 'hold' },
   { action: 'brake', icon: 'down', label: 'Brake', behavior: 'hold' },
+  { action: 'reverse', icon: 'back', label: 'Reverse', behavior: 'hold' },
 ] as const;
 
 export const mapping: RigInputMapping = {
@@ -13,9 +14,10 @@ export const mapping: RigInputMapping = {
     ArrowRight: 'steer.right', KeyD: 'steer.right',
     ArrowUp: 'gas', KeyW: 'gas',
     ArrowDown: 'brake', KeyS: 'brake',
+    KeyV: 'reverse', KeyX: 'reverse',
     KeyP: 'pause', KeyR: 'restart',
   },
-  gamepad: { steer: 'leftStick', gas: 'south', brake: 'west' },
+  gamepad: { steer: 'leftStick', gas: 'south', brake: 'west', reverse: 'east' },
   touch: 'stick',
   pointerLock: false,
 };
@@ -25,7 +27,7 @@ export const manifest: GameManifest = {
   sdk: '*',
   title: 'Shuttle Simulator',
   inputs: {
-    actions: { steer: 'stick', gas: 'button', brake: 'button', pause: 'button', restart: 'button' },
+    actions: { steer: 'stick', gas: 'button', brake: 'button', reverse: 'button', pause: 'button', restart: 'button' },
     controls: {
       gameplay: { layout: 'stick', stick: 'steer', stickMode: 'fixed', buttons: [...driveButtons] },
     },

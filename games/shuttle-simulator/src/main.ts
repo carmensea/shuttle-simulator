@@ -13,6 +13,19 @@ import type { LevelDesign } from './tuning.js';
 declare const __GM_BUILD__: 'draft' | 'test' | 'published';
 
 async function start() {
+  // Safari can start native selection or a callout during a long press, interrupting play.
+  for (const type of ['selectstart', 'contextmenu', 'dragstart'] as const) {
+    document.addEventListener(type, (event) => event.preventDefault(), { capture: true });
+  }
+  for (const type of ['touchstart', 'touchmove'] as const) {
+    document.addEventListener(type, (event) => {
+      // Touch events retain their starting target when the finger leaves the control.
+      if (event.target instanceof Element && event.target.closest('#game, #steer, .pedals button')) {
+        event.preventDefault();
+      }
+    }, { capture: true, passive: false });
+  }
+
   const standalone = window.parent === window;
   const closePreviewHost = installStandaloneHost();
   const game = createGame();

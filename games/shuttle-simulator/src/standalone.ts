@@ -80,17 +80,14 @@ export function mountPreviewControls(send: Send) {
     };
     window.addEventListener('blur', drop, { signal });
     window.addEventListener('pagehide', drop, { signal });
-    // Safety net for a lost pointerup: once no finger is on the screen, nothing stays held.
+    // Release if this control loses its last touch, even while another control is held.
     for (const type of ['touchend', 'touchcancel'] as const) {
       window.addEventListener(type, (event) => {
-        if (event.touches.length === 0) drop();
+        if (event.touches.length === 0 ||
+          (event.target instanceof Node && target.contains(event.target) &&
+            !Array.from(event.touches).some((touch) => touch.target instanceof Node && target.contains(touch.target)))) drop();
       }, { signal });
     }
-  }
-
-  // iOS and Android can answer a long press with selection or a menu that steals the touch.
-  for (const type of ['contextmenu', 'selectstart', 'touchstart'] as const) {
-    element.addEventListener(type, (event) => event.preventDefault(), { signal, passive: false });
   }
 
   function steer(x: number) {
@@ -139,6 +136,7 @@ export function mountPreviewControls(send: Send) {
         steer: { x: Math.abs(x) >= 0.14 ? x : 0, y: 0 },
         gas: pad?.buttons[0]?.pressed ?? false,
         brake: pad?.buttons[2]?.pressed ?? false,
+        reverse: pad?.buttons[1]?.pressed ?? false,
         pause: pad?.buttons[9]?.pressed ?? false,
       }, !pad);
     },

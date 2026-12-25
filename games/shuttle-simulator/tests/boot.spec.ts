@@ -40,7 +40,7 @@ test('boots and renders, drives from the keyboard, and can pause and restart', a
   await page.keyboard.press('Space');
   await advance(page, 50);
   await expect(canvas).toBeFocused();
-  await expect(page.getByRole('status')).toHaveText('Ready. Press Gas to start.');
+  await expect(page.getByRole('status')).toHaveText('Ready. Press Gas or Reverse to start.');
   await expect(page.locator('#time')).toHaveText('0.0 s');
   await expect(page.locator('#crashes')).toHaveText('0');
 
@@ -85,23 +85,30 @@ test('accepts steering and Gas from a standard controller', async ({ page }) => 
   expect(run.van.yaw).toBeLessThan(0);
 });
 
-for (const viewport of [{ width: 375, height: 667 }, { width: 667, height: 375 }]) {
+for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 667, height: 375 }]) {
   test.describe(`touch at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
 
-    test('fits the controls and steers while holding Gas', async ({ page }) => {
+    test('fits the controls and supports touch steering, Gas and Reverse', async ({ page }) => {
       test.setTimeout(90_000);
       await boot(page);
       const gas = page.getByRole('button', { name: 'Gas' });
       const brake = page.getByRole('button', { name: 'Brake' });
+      const reverse = page.getByRole('button', { name: 'Reverse' });
       const stick = page.locator('#steer');
-      for (const control of [gas, brake, stick, page.locator('#pause'), page.locator('#restart')]) {
+      const boxes = [];
+      for (const control of [gas, brake, reverse, stick, page.locator('#pause'), page.locator('#restart')]) {
         await expect(control).toBeInViewport({ ratio: 1 });
         const box = (await control.boundingBox())!;
         expect(box.width).toBeGreaterThanOrEqual(44);
         expect(box.height).toBeGreaterThanOrEqual(44);
+        for (const other of boxes) {
+          const overlap = box.x < other.x + other.width && box.x + box.width > other.x &&
+            box.y < other.y + other.height && box.y + box.height > other.y;
+          expect(overlap).toBe(false);
+        }
+        boxes.push(box);
       }
-      expect(await page.evaluate(() => getComputedStyle(document.body).userSelect)).toBe('none');
       const gasBox = (await gas.boundingBox())!;
       const stickBox = (await stick.boundingBox())!;
       const cdp = await page.context().newCDPSession(page);
@@ -135,14 +142,72 @@ for (const viewport of [{ width: 375, height: 667 }, { width: 667, height: 375 }
       await advance(page, 300);
       expect(await speedNow()).toBeLessThan(released);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      const brakeBox = (await brake.boundingBox())!;
+      const reverseBox = (await reverse.boundingBox())!;
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchStart',
-        touchPoints: [{ id: 3, x: brakeBox.x + brakeBox.width / 2, y: brakeBox.y + brakeBox.height / 2 }],
+        touchPoints: [{ id: 3, x: reverseBox.x + reverseBox.width / 2, y: reverseBox.y + reverseBox.height / 2 }],
       });
       await advance(page, 1_000);
-      expect((await snapshot(page)).state.run.van.speed).toBeLessThan(0);
+      expect(await speedNow()).toBeLessThan(0);
+      await expect(reverse).toHaveAttribute('data-held', 'true');
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect(reverse).not.toHaveAttribute('data-held');
+      await page.getByRole('button', { name: 'Pause' }).tap();
+      await advance(page, 50);
+      await expect(page.getByRole('status')).toHaveText('Paused.');
+      await page.getByRole('button', { name: 'Restart' }).tap();
+      await advance(page, 50);
+      await expect(page.getByRole('status')).toHaveText('Ready. Press Gas or Reverse to start.');
+      await reverse.focus();
+      await page.keyboard.press('Enter');
+      await advance(page, 50);
+      expect((await snapshot(page)).state.run.phase).toBe('pickup');
+    });
+
+    test('dragging across HUD text leaves no selection', async ({ page }) => {
+      test.setTimeout(90_000);
+      await boot(page);
+      const goal = page.locator('#goal');
+      const box = (await goal.boundingBox())!;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(box.x + 2, y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 2, y, { steps: 10 });
+      await page.mouse.up();
+      expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('');
+
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart', touchPoints: [{ x: box.x + 2, y }],
+      });
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove', touchPoints: [{ x: box.x + box.width - 2, y }],
+      });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      expect(await page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(true);
+
+      // Chromium does not reproduce Safari's native long-press behavior.
+      // Verify the browser guards directly on the HUD, canvas, and every preview control.
+      const guards = await page.evaluate(() => {
+        const hud = document.querySelector('#goal')!;
+        const canceled = (target: Element, type: string) =>
+          !target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+        const driving = [...document.querySelectorAll('#game, #steer span, .pedals button')];
+        return {
+          selectionDisabled: [hud, ...driving].every((target) => getComputedStyle(target).userSelect === 'none'),
+          nativeEventsBlocked: ['selectstart', 'contextmenu', 'dragstart'].every((type) => canceled(hud, type)),
+          drivingTouchBlocked: driving.every((target) =>
+            ['touchstart', 'touchmove'].every((type) => canceled(target, type))),
+          buttonsKeepTouch: [...document.querySelectorAll('#pause, #restart')].every((target) =>
+            ['touchstart', 'touchmove'].every((type) => !canceled(target, type))),
+        };
+      });
+      expect(guards).toEqual({
+        selectionDisabled: true,
+        nativeEventsBlocked: true,
+        drivingTouchBlocked: true,
+        buttonsKeepTouch: true,
+      });
     });
   });
 }
