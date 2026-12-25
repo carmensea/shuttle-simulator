@@ -1,7 +1,7 @@
 # Shuttle Simulator: plan v1
 
 Status: approved by the owner, 2026-12-24. Source: the owner's handwritten notes dated 11/11/26 (page 1 and "Level 1", page 3 of 4).
-**Owner's** = from the notes. **Proposed** = our suggestion, open to change. All numbers are first guesses to tune by playing.
+**Owner's** = from the notes or confirmed by the owner. **Proposed** = our suggestion, open to change. All numbers are first guesses to tune by playing.
 
 ## The game in one line
 
@@ -45,10 +45,18 @@ At most one big event (5, 6 or 7) per day, so a week is never lost to bad luck a
 
 The main choice: a hotel trip earns money now but uses time the quota needs. A week is five days. Missing the quota ends the run, with skills partly kept for the next try.
 
-## Look and controls (proposed)
+## Look and controls
+
+### Owner's rules
+
+- PC keyboard and controller come first. Phone play uses an arrow pad and Gas.
+- Up drives forward at cruise speed. Left and Right steer. Down slows forward motion, then immediately drives in reverse. Release the drive controls to coast to a stop.
+- Gas adds acceleration and raises the speed to the van's top speed, even when held on its own. Release Gas while holding Up to ease back to cruise. Down takes priority over Up and Gas.
+
+### Proposed
 
 - Chunky low-poly city, camera behind and above the van. One look for the whole game.
-- Phone first: steering stick plus Gas, Brake and Talk. Also keyboard and controller.
+- Add a Talk control later, when passenger interactions are built.
 - Accessible from the start (WCAG 2.2 AA where it applies): anger is shown by face and icon as well as colour, text size and reduced motion are respected, timing bars have an easier setting, and no sound-only cues.
 
 ## How it works with Open Game Maker

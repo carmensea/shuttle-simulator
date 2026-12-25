@@ -53,6 +53,7 @@ h1 { margin: 0; font-size: 1.125rem; }
 p { margin: 0.18rem 0; }
 #hint { min-height: 1.35em; }
 #controls-help { max-width: 31rem; font-size: 0.875rem; color: #e1e8ec; }
+.desk-help > span { display: block; margin-top: 0.18rem; }
 .stats { display: flex; flex-wrap: wrap; gap: 0.2rem 1.1rem; margin: 0.36rem 0; }
 .stats dt { color: #e1e8ec; font-size: 0.875rem; }
 .stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -102,8 +103,12 @@ button:disabled { opacity: 0.7; cursor: default; }
 
 #preview-controls { display: none; }
 
+/* On phones the arrows explain themselves; keep the road clear. */
+@media (hover: none) and (pointer: coarse) {
+  #controls-help { display: none; }
+}
+
 @media (any-pointer: coarse) {
-  .desk-help { display: none; }
   #preview-controls {
     position: fixed;
     bottom: max(0.65rem, env(safe-area-inset-bottom));
@@ -116,41 +121,33 @@ button:disabled { opacity: 0.7; cursor: default; }
     z-index: 3;
   }
 
-  #steer, .pedals button {
+  #preview-controls button {
     pointer-events: auto;
     touch-action: none;
-  }
-
-  #steer {
-    width: 88px;
-    min-width: 44px;
-    height: 66px;
-    position: relative;
-    border: 1px solid #a8b6c0;
-    border-radius: 10px;
     background: #171f26;
-    text-align: center;
-    font-weight: 700;
   }
 
-  #steer i {
-    position: absolute;
-    inset: 24px auto auto calc(50% - 16px);
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    background: #ffd577;
-    transform: translateX(var(--steer-offset, 0px));
+  .arrow-pad {
+    display: grid;
+    grid-template-areas:
+      ". up ."
+      "left . right"
+      ". down .";
+    grid-template-columns: repeat(3, 44px);
+    gap: 3px;
   }
 
-  .pedals { display: flex; gap: 0.45rem; }
-  .pedals button { min-height: 60px; padding-inline: 0.5rem; background: #171f26; }
-  .pedals button[data-held] { background: #f2ca75; color: #171f26; }
+  .arrow-pad button { padding: 0; font-size: 1.4rem; }
+  .arrow-pad [data-action="up"] { grid-area: up; }
+  .arrow-pad [data-action="left"] { grid-area: left; }
+  .arrow-pad [data-action="right"] { grid-area: right; }
+  .arrow-pad [data-action="down"] { grid-area: down; }
+  #preview-controls [data-action="gas"] { min-width: 60px; min-height: 60px; }
+  #preview-controls button[data-held] { background: #f2ca75; color: #171f26; }
 }
 
 @media (max-height: 420px) {
   #hud { max-width: 17.5rem; padding-block: 0.28rem; font-size: 0.875rem; }
   h1 { font-size: 1rem; }
   .stats { gap: 0.2rem 0.75rem; margin-block: 0.2rem; }
-  #controls-help { display: none; }
 }

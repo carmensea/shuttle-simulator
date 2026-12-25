@@ -3,7 +3,8 @@ import { z } from 'zod';
 
 const sliders = {
   'van.topspeed': ['Top speed (m/s)', 16.5, 10, 24, 0.5],
-  'van.acceleration': ['Acceleration (m/s²)', 4.8, 2, 9, 0.1],
+  'van.cruisefraction': ['Cruise speed (fraction of top speed)', 0.6, 0.3, 0.9, 0.05],
+  'van.acceleration': ['Gas and reverse acceleration (m/s²)', 4.8, 2, 9, 0.1],
   'van.braking': ['Braking (m/s²)', 10, 5, 18, 0.5],
   'van.coasting': ['Coasting drag (m/s²)', 1.6, 0.5, 4, 0.1],
   'van.reversespeed': ['Reverse speed (m/s)', 4, 2, 7, 0.5],

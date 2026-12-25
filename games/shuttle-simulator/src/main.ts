@@ -7,7 +7,7 @@ import { createGame } from './game.js';
 import { createHud } from './hud.js';
 import { mapping } from './manifest.js';
 import { createScene } from './scene.js';
-import { installStandaloneHost, mountPreviewControls } from './standalone.js';
+import { createGamepadPoller, installStandaloneHost, mountTouchControls } from './standalone.js';
 import type { LevelDesign } from './tuning.js';
 
 declare const __GM_BUILD__: 'draft' | 'test' | 'published';
@@ -20,7 +20,7 @@ async function start() {
   for (const type of ['touchstart', 'touchmove'] as const) {
     document.addEventListener(type, (event) => {
       // Touch events retain their starting target when the finger leaves the control.
-      if (event.target instanceof Element && event.target.closest('#game, #steer, .pedals button')) {
+      if (event.target instanceof Element && event.target.closest('#game, #preview-controls button')) {
         event.preventDefault();
       }
     }, { capture: true, passive: false });
@@ -64,14 +64,16 @@ async function start() {
       const frame = (source: ActionFrame['source'], actions: ActionFrame['actions']): ActionFrame => ({
         playerIndex: runtime.localPlayerIndex, tick: runtime.clock.tick, source, actions: structuredClone(actions),
       });
-      const preview = standalone ? mountPreviewControls((source, actions, cancelPending) =>
-        runtime.acceptHostFrame({ ...frame(source, actions), cancelPending })) : undefined;
+      const sendControlFrame = (source: ActionFrame['source'], actions: ActionFrame['actions'], cancelPending?: boolean) =>
+        runtime.acceptHostFrame({ ...frame(source, actions), cancelPending });
+      const disposeTouch = standalone ? mountTouchControls(sendControlFrame) : undefined;
+      const pollGamepad = createGamepadPoller(sendControlFrame);
       const hud = createHud((action) => {
         runtime.inject(frame('pointer', { [action]: true }));
         if (action === 'restart' || game.state().paused) input.focus();
       });
       runtime.addCleanup(() => {
-        preview?.dispose();
+        disposeTouch?.();
         hud.dispose();
       });
 
@@ -98,7 +100,7 @@ async function start() {
         const { run, paused } = game.state();
         hud.update(run, paused, view.sync(run, game.tuning()));
         renderer.renderer.render(view.scene, view.camera);
-        preview?.pollGamepad();
+        pollGamepad();
       });
       runtime.setRenderInfoProvider(renderer.info);
       view.sync(game.state().run, game.tuning());

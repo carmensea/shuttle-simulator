@@ -2,23 +2,17 @@ import type { GameManifest, RigInputMapping } from '@ogm/contracts';
 
 import { controls } from './tuning.js';
 
-export const driveButtons = [
-  { action: 'gas', icon: 'run', label: 'Gas', behavior: 'hold' },
-  { action: 'brake', icon: 'down', label: 'Brake', behavior: 'hold' },
-  { action: 'reverse', icon: 'back', label: 'Reverse', behavior: 'hold' },
-] as const;
-
 export const mapping: RigInputMapping = {
   keyboard: {
-    ArrowLeft: 'steer.left', KeyA: 'steer.left',
-    ArrowRight: 'steer.right', KeyD: 'steer.right',
-    ArrowUp: 'gas', KeyW: 'gas',
-    ArrowDown: 'brake', KeyS: 'brake',
-    KeyV: 'reverse', KeyX: 'reverse',
+    ArrowLeft: 'left', KeyA: 'left',
+    ArrowRight: 'right', KeyD: 'right',
+    ArrowUp: 'up', KeyW: 'up',
+    ArrowDown: 'down', KeyS: 'down',
+    ShiftLeft: 'gas', ShiftRight: 'gas',
     KeyP: 'pause', KeyR: 'restart',
   },
-  gamepad: { steer: 'leftStick', gas: 'south', brake: 'west', reverse: 'east' },
-  touch: 'stick',
+  gamepad: { direction: 'leftStick', gas: 'south', pause: 'start' },
+  touch: 'tap',
   pointerLock: false,
 };
 
@@ -27,9 +21,16 @@ export const manifest: GameManifest = {
   sdk: '*',
   title: 'Shuttle Simulator',
   inputs: {
-    actions: { steer: 'stick', gas: 'button', brake: 'button', reverse: 'button', pause: 'button', restart: 'button' },
+    actions: {
+      direction: 'stick', up: 'button', down: 'button', left: 'button', right: 'button',
+      gas: 'button', pause: 'button', restart: 'button',
+    },
     controls: {
-      gameplay: { layout: 'stick', stick: 'steer', stickMode: 'fixed', buttons: [...driveButtons] },
+      gameplay: {
+        layout: 'dpad',
+        stick: 'direction',
+        buttons: [{ action: 'gas', icon: 'run', label: 'Gas', behavior: 'hold' }],
+      },
     },
   },
   controlBindings: mapping.keyboard,

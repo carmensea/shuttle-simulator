@@ -23,7 +23,11 @@
           <button id="restart" type="button" disabled>Restart</button>
         </div>
         <p id="controls-help">
-          <span class="desk-help">Arrow keys or WASD to steer, accelerate and brake. V or X reverses. P pauses, R restarts. </span>Hold Reverse to slow down and back up.
+          Up cruises, Down slows and backs up, Left and Right steer. Hold Gas to speed up. Release all to coast.
+          <span class="desk-help">
+            <span>Keyboard · Arrows or WASD. Shift for Gas, P to pause, R to restart.</span>
+            <span>Controller · D-pad or left stick. South button or right trigger for Gas, Start to pause.</span>
+          </span>
         </p>
       </section>
 
@@ -32,9 +36,14 @@
       <span id="pickup-label" class="badge marker" hidden aria-hidden="true">Pick-up</span>
       <span id="airport-label" class="badge marker" hidden aria-hidden="true">Airport</span>
 
-      <div id="preview-controls" hidden>
-        <div id="steer" aria-hidden="true"><span>Steer</span><i></i></div>
-        <div class="pedals"></div>
+      <div id="preview-controls" role="group" aria-label="Touch driving controls" hidden>
+        <div class="arrow-pad">
+          <button type="button" data-action="up" aria-label="Up"><span aria-hidden="true">↑</span></button>
+          <button type="button" data-action="left" aria-label="Left"><span aria-hidden="true">←</span></button>
+          <button type="button" data-action="right" aria-label="Right"><span aria-hidden="true">→</span></button>
+          <button type="button" data-action="down" aria-label="Down"><span aria-hidden="true">↓</span></button>
+        </div>
+        <button type="button" data-action="gas">Gas</button>
       </div>
     </main>
     <script type="module" src="/src/main.ts"></script>

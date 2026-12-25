@@ -11,9 +11,9 @@ export const MAX_CARS = 14;
 
 export interface DriveInput {
   steer: number;
+  up: boolean;
+  down: boolean;
   gas: boolean;
-  brake: boolean;
-  reverse: boolean;
 }
 
 export interface Van extends Point {
@@ -66,15 +66,24 @@ export function trafficPoses(state: RunState, tuning: Tuning) {
 const approach = (value: number, target: number, amount: number) =>
   value < target ? Math.min(target, value + amount) : Math.max(target, value - amount);
 
-function changeSpeed(van: Van, { gas, brake, reverse }: DriveInput, tuning: Tuning): number {
+function changeSpeed(van: Van, { up, down, gas }: DriveInput, tuning: Tuning): number {
   const { speed } = van;
-  const acceleration = tuning['van.acceleration'] * FIXED_DT;
-  const braking = tuning['van.braking'] * FIXED_DT;
+  const acceleration = tuning['van.acceleration'];
+  const braking = tuning['van.braking'];
+  const coasting = tuning['van.coasting'] * FIXED_DT;
 
-  if (brake || (gas && reverse)) return approach(speed, 0, braking);
-  if (reverse) return speed > 0 ? Math.max(0, speed - braking) : Math.max(-tuning['van.reversespeed'], speed - acceleration);
-  if (gas) return speed < 0 ? Math.min(0, speed + braking) : Math.min(tuning['van.topspeed'], speed + acceleration);
-  return approach(speed, 0, tuning['van.coasting'] * FIXED_DT);
+  if (down) {
+    const reverseTime = FIXED_DT - Math.max(0, speed) / braking;
+    if (reverseTime <= 0) return Math.max(0, speed - braking * FIXED_DT);
+    return approach(Math.min(0, speed), -tuning['van.reversespeed'], acceleration * reverseTime);
+  }
+  if (!up && !gas) return approach(speed, 0, coasting);
+  const target = tuning['van.topspeed'] * (gas ? 1 : tuning['van.cruisefraction']);
+  if (speed > target) return approach(speed, target, coasting);
+  const push = acceleration * (gas ? 1 : 0.7);
+  const forwardTime = FIXED_DT - Math.max(0, -speed) / braking;
+  if (forwardTime <= 0) return Math.min(0, speed + braking * FIXED_DT);
+  return approach(Math.max(0, speed), target, push * forwardTime);
 }
 
 function drive(state: RunState, input: DriveInput, tuning: Tuning): void {
@@ -111,7 +120,7 @@ function drive(state: RunState, input: DriveInput, tuning: Tuning): void {
 }
 
 export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): void {
-  if (state.phase === 'complete' || (state.phase === 'ready' && !input.gas && !input.reverse)) return;
+  if (state.phase === 'complete' || (state.phase === 'ready' && !input.up && !input.down && !input.gas)) return;
   if (state.phase === 'ready') state.phase = 'pickup';
   state.elapsedTicks++;
   for (const car of state.traffic) {
@@ -138,23 +147,24 @@ export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): voi
 }
 
 export function routeHint(state: RunState): string {
-  if (state.phase === 'ready') return 'Press Gas or Reverse to start. Stop in the marked pick-up bay.';
+  if (state.phase === 'ready') return 'Press Up, Down or Gas to start. Stop in the marked pick-up bay.';
   if (state.phase === 'complete') return 'Passenger dropped off. Restart to drive again.';
   const { van } = state;
+  if (inZone(van, state.phase === 'pickup' ? PICKUP : AIRPORT)) {
+    return van.speed < 0 ? 'Hold Up to slow. Release when you stop.' : 'Hold Down to slow. Release when you stop.';
+  }
   if (state.phase === 'pickup') {
-    if (inZone(van, PICKUP)) return 'Brake to a stop in the pick-up bay.';
     return van.z < PICKUP.z - PICKUP.depth / 2
-      ? 'Pick-up bay behind you. Hold Reverse to back up.'
+      ? 'Pick-up bay behind you. Hold Down to back up.'
       : `Pick-up bay · ${Math.round(distance(van, PICKUP))} m`;
   }
-  if (inZone(van, AIRPORT)) return 'Brake to a stop in the airport bay.';
   const turn = [
     { x: LANE, z: NORTH + LANE },
     { x: EAST - LANE, z: NORTH + LANE },
     { x: EAST - LANE, z: SOUTH - LANE },
   ][state.leg];
   if (!turn && van.x < AIRPORT.x - AIRPORT.width / 2) {
-    return 'Airport bay behind you. Hold Reverse to back up.';
+    return 'Airport bay behind you. Hold Down to back up.';
   }
   return turn
     ? `Turn right at the corner · ${Math.round(distance(van, turn))} m`

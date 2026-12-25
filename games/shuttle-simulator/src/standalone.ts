@@ -1,9 +1,6 @@
 import { SDK_PROTOCOL } from '@ogm/contracts/bridge';
 import type { ActionFrame, ActionValue } from '@ogm/contracts';
 
-import { clamp } from './city.js';
-import { driveButtons } from './manifest.js';
-
 declare const __GM_BUILD__: 'draft' | 'test' | 'published';
 
 export function installStandaloneHost(): () => void {
@@ -41,26 +38,27 @@ type Actions = Record<string, ActionValue>;
 type Send = (source: ActionFrame['source'], actions: Actions, cancelPending?: boolean) => void;
 
 // The local preview has no OGM page around it. Its controls feed the same SDK input frames as the real host.
-export function mountPreviewControls(send: Send) {
+export function mountTouchControls(send: Send) {
   const abort = new AbortController();
   const { signal } = abort;
   const element = document.querySelector<HTMLElement>('#preview-controls')!;
-  const stick = element.querySelector<HTMLElement>('#steer')!;
   element.hidden = false;
   const actions: Actions = {};
-  let padPresent = false;
-
-  function attachPointer(target: HTMLElement, move: (event: PointerEvent) => void, release: () => void) {
+  for (const target of element.querySelectorAll<HTMLButtonElement>('button[data-action]')) {
+    const action = target.dataset.action!;
     let active: number | null = null;
+    const release = () => {
+      actions[action] = false;
+      delete target.dataset.held;
+    };
     target.addEventListener('pointerdown', (event) => {
       if (active !== null || event.button !== 0) return;
       event.preventDefault();
       active = event.pointerId;
       target.setPointerCapture(active);
-      move(event);
-    }, { signal });
-    target.addEventListener('pointermove', (event) => {
-      if (active === event.pointerId) move(event);
+      actions[action] = true;
+      target.dataset.held = 'true';
+      send('touch', actions);
     }, { signal });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
       target.addEventListener(type, (event) => {
@@ -88,58 +86,46 @@ export function mountPreviewControls(send: Send) {
             !Array.from(event.touches).some((touch) => touch.target instanceof Node && target.contains(touch.target)))) drop();
       }, { signal });
     }
-  }
-
-  function steer(x: number) {
-    actions.steer = { x, y: 0 };
-    stick.style.setProperty('--steer-offset', `${x * 23}px`);
-  }
-
-  attachPointer(stick, (event) => {
-    const rect = stick.getBoundingClientRect();
-    const x = clamp((event.clientX - rect.left - rect.width / 2) / (rect.width * 0.29), -1, 1);
-    steer(x);
-    send('touch', actions);
-  }, () => steer(0));
-
-  for (const { action, label } of driveButtons) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.dataset.action = action;
-    element.querySelector('.pedals')!.append(button);
-    attachPointer(button, () => {
-      actions[action] = true;
-      button.dataset.held = 'true';
-      send('touch', actions);
-    }, () => {
-      actions[action] = false;
-      delete button.dataset.held;
-    });
     // Native button activation also works with a keyboard or assistive technology.
-    button.addEventListener('click', (event) => {
+    target.addEventListener('click', (event) => {
       if (event.detail !== 0) return;
       send('touch', { ...actions, [action]: true });
       send('touch', actions);
     }, { signal });
   }
 
-  return {
-    pollGamepad() {
-      const pad = document.hasFocus()
-        ? Array.from(navigator.getGamepads?.() ?? []).find((pad) => pad?.connected && pad.mapping === 'standard')
-        : undefined;
-      if (!pad && !padPresent) return;
-      padPresent = !!pad;
-      const x = pad?.axes[0] ?? 0;
-      send('gamepad', {
-        steer: { x: Math.abs(x) >= 0.14 ? x : 0, y: 0 },
-        gas: pad?.buttons[0]?.pressed ?? false,
-        brake: pad?.buttons[2]?.pressed ?? false,
-        reverse: pad?.buttons[1]?.pressed ?? false,
-        pause: pad?.buttons[9]?.pressed ?? false,
-      }, !pad);
-    },
-    dispose() { abort.abort(); },
+  return () => abort.abort();
+}
+
+export function createGamepadPoller(send: Send) {
+  let padPresent = false;
+  let browserGamepadsAllowed = true;
+  return () => {
+    let pad: Gamepad | undefined;
+    if (browserGamepadsAllowed && document.hasFocus()) {
+      try {
+        pad = Array.from(navigator.getGamepads?.() ?? []).find(
+          (pad): pad is Gamepad => !!pad?.connected && pad.mapping === 'standard',
+        );
+      } catch (error) {
+        // An embedding page can reserve the Gamepad API for its own input bridge.
+        if (!(error instanceof DOMException) || error.name !== 'SecurityError') throw error;
+        browserGamepadsAllowed = false;
+      }
+    }
+    if (!pad && !padPresent) return;
+    padPresent = !!pad;
+    const pressed = (index: number) => pad?.buttons[index]?.pressed ?? false;
+    const x = pad?.axes[0] ?? 0;
+    const y = pad?.axes[1] ?? 0;
+    send('gamepad', {
+      direction: { x: Math.abs(x) > 0.14 ? x : 0, y: 0 },
+      up: pressed(12) || y < -0.14,
+      down: pressed(13) || y > 0.14,
+      left: pressed(14),
+      right: pressed(15),
+      gas: pressed(0) || pressed(7),
+      pause: pressed(9),
+    }, !pad);
   };
 }

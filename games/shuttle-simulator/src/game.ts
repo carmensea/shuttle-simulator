@@ -56,7 +56,7 @@ export function createGame() {
     state: () => state,
     tuning: () => design.globals,
     step(frame?: ActionFrame) {
-      const { steer, gas, brake, reverse, pause, restart } = frame?.actions ?? {};
+      const { direction, up, down, left, right, gas, pause, restart } = frame?.actions ?? {};
       const restartPressed = restart === true && !state.restartHeld;
       const pausePressed = pause === true && !state.pauseHeld;
       state.restartHeld = restart === true;
@@ -71,11 +71,12 @@ export function createGame() {
         return;
       }
       if (state.paused) return;
+      const stick = typeof direction === 'object' ? direction : undefined;
       stepRun(state.run, {
-        steer: typeof steer === 'object' && steer !== null ? steer.x : 0,
+        steer: left === true || right === true ? Number(right === true) - Number(left === true) : stick?.x ?? 0,
+        up: up === true || (stick?.y ?? 0) < -0.14,
+        down: down === true || (stick?.y ?? 0) > 0.14,
         gas: gas === true,
-        brake: brake === true,
-        reverse: reverse === true,
       }, design.globals);
     },
   };

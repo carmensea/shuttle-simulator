@@ -1,4 +1,4 @@
-import { SeededRng } from '@gm/sdk/core';
+import { FIXED_DT, SeededRng } from '@gm/sdk/core';
 import type { ActionFrame, HostApi } from '@ogm/contracts';
 import { describe, expect, it } from 'vitest';
 
@@ -9,10 +9,10 @@ import { DEFAULT_DESIGN, levelDesignSchema } from '../src/tuning.js';
 
 const tuning = DEFAULT_DESIGN.globals;
 const emptyRoad = { ...tuning, 'traffic.count': 0 };
-const coast = { gas: false, brake: false, reverse: false, steer: 0 };
+const coast = { gas: false, up: false, down: false, steer: 0 };
+const up = { ...coast, up: true };
+const down = { ...coast, down: true };
 const gas = { ...coast, gas: true };
-const brake = { ...coast, brake: true };
-const reverse = { ...coast, reverse: true };
 const hold = (state: RunState, input: DriveInput, ticks: number, knobs = emptyRoad) => {
   for (let i = 0; i < ticks; i++) stepRun(state, input, knobs);
 };
@@ -75,7 +75,7 @@ function scriptedRun(seed: number) {
       ...coast,
       steer: turnToward(state, aim),
       gas: van.speed < speed - 0.2,
-      brake: van.speed > speed + 0.3,
+      down: van.speed > speed + 0.3,
     }, tuning);
   }
   return state;
@@ -93,33 +93,52 @@ describe('fixed-step shuttle run', () => {
     expect(scriptedRun(1)).toEqual(run);
   });
 
-  it('brakes without backing up and reverses from rest on the first tick', () => {
+  it('holds cruise below top speed, accelerates harder with Gas, and eases back to cruise', () => {
+    const cruising = createRun(1);
+    const boosting = createRun(1);
+    hold(cruising, up, 60);
+    hold(boosting, gas, 60);
+    expect(boosting.van.speed).toBeGreaterThan(cruising.van.speed);
+
+    const cruiseSpeed = tuning['van.topspeed'] * tuning['van.cruisefraction'];
+    hold(cruising, up, 200);
+    expect(cruising.van.speed).toBeCloseTo(cruiseSpeed);
+    hold(boosting, { ...up, gas: true }, 200);
+    expect(boosting.van.speed).toBe(tuning['van.topspeed']);
+    hold(boosting, up, 1);
+    expect(boosting.van.speed).toBeLessThan(tuning['van.topspeed']);
+    expect(boosting.van.speed).toBeGreaterThan(cruiseSpeed);
+    hold(boosting, up, 300);
+    expect(boosting.van.speed).toBeCloseTo(cruiseSpeed);
+  });
+
+  it('starts reversing from rest immediately and coasts to a stop when released', () => {
     const run = createRun(1);
-    hold(run, brake, 60);
+    hold(run, coast, 60);
     expect(run.elapsedTicks).toBe(0);
-    hold(run, reverse, 1);
+    hold(run, down, 1);
     expect(run.van.speed).toBeLessThan(0);
     expect(run.phase).toBe('pickup');
-    hold(run, brake, 60);
+    hold(run, coast, 60);
     expect(run.van.speed).toBe(0);
     const stoppedZ = run.van.z;
-    hold(run, brake, 60);
+    hold(run, coast, 60);
     expect(run.van.z).toBe(stoppedZ);
   });
 
-  it('slows forward motion to zero before reversing and steers backwards', () => {
+  it('gives Down priority, brakes through zero with no delay, and steers backwards', () => {
     const run = createRun(1);
     hold(run, gas, 80);
     const forwardSpeed = run.van.speed;
     expect(forwardSpeed).toBeGreaterThan(4);
-    hold(run, reverse, 1);
+    const conflicting = { ...down, up: true, gas: true };
+    hold(run, conflicting, 1);
     expect(run.van.speed).toBeGreaterThan(0);
     expect(run.van.speed).toBeLessThan(forwardSpeed);
-    for (let ticks = 0; run.van.speed > 0 && ticks < 60; ticks++) hold(run, reverse, 1);
-    expect(run.van.speed).toBe(0);
-    hold(run, reverse, 1);
-    expect(run.van.speed).toBeLessThan(0);
-    hold(run, { ...reverse, steer: 1 }, 45);
+    run.van.speed = tuning['van.braking'] * FIXED_DT * 0.5;
+    hold(run, conflicting, 1);
+    expect(run.van.speed).toBeCloseTo(-tuning['van.acceleration'] * FIXED_DT * 0.5);
+    hold(run, { ...down, steer: 1 }, 45);
     expect(run.van.yaw).toBeLessThan(0);
   });
 
@@ -152,10 +171,10 @@ describe('fixed-step shuttle run', () => {
     expect(run.van.speed).toBe(0);
     expect(hitsCity(run.van)).toBe(false);
     const crashX = run.van.x;
-    hold(run, reverse, 1);
+    hold(run, down, 1);
     expect(run.van.speed).toBeLessThan(0);
     expect(run.van.x).toBeLessThan(crashX);
-    hold(run, reverse, 109);
+    hold(run, down, 109);
     expect(run.van.x).toBeLessThan(crashX - 2);
     expect(run.crashContact).toBe(false);
     expect(run.crashes).toBe(1);
@@ -192,6 +211,19 @@ describe('fixed-step shuttle run', () => {
 });
 
 describe('SDK game module', () => {
+  it('drives from the hosted D-pad vector and tunes cruise independently of top speed', async () => {
+    const game = createGame();
+    const host = { rng: new SeededRng(1) } as unknown as HostApi;
+    const design = levelDesignSchema.parse({ globals: { 'van.cruisefraction': 0.4, 'traffic.count': 0 } });
+    await game.module.mount(host, design);
+    const touch = (actions: ActionFrame['actions']) => game.step({ tick: 0, playerIndex: 0, source: 'touch', actions });
+    for (let i = 0; i < 180; i++) touch({ direction: { x: 0, y: -1 } });
+    expect(game.state().run.van.speed).toBeCloseTo(tuning['van.topspeed'] * 0.4);
+    touch({ direction: { x: -1, y: 1 }, gas: true, up: true });
+    expect(game.state().run.van.speed).toBeLessThan(tuning['van.topspeed'] * 0.4);
+    expect(game.state().run.van.yaw).toBeLessThan(0);
+  });
+
   it('applies tuning live, suspends the run, and restarts with the best time and seed', async () => {
     const game = createGame();
     const host = { rng: new SeededRng(42) } as unknown as HostApi;
@@ -199,6 +231,7 @@ describe('SDK game module', () => {
     const step = (actions: ActionFrame['actions']) => game.step({ tick: 0, playerIndex: 0, source: 'keyboard', actions });
     expect(instance.applyDesign(levelDesignSchema.parse({ globals: { 'van.topspeed': 10 } }), [])).toBe('live');
     expect(game.tuning()['van.topspeed']).toBe(10);
+    expect(game.tuning()['van.cruisefraction']).toBe(0.6);
     step({ gas: true });
     step({ pause: true });
     step({ pause: true, gas: true });

@@ -8,6 +8,7 @@ async function boot(page: Page) {
 
 const snapshot = (page: Page) => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? '{}'));
 const advance = (page: Page, ms: number) => page.evaluate((duration) => window.advanceTime?.(duration), ms);
+const ready = 'Ready. Press Up, Down or Gas to start.';
 
 test('boots and renders, drives from the keyboard, and can pause and restart', async ({ page }, testInfo) => {
   test.setTimeout(90_000);
@@ -18,6 +19,8 @@ test('boots and renders, drives from the keyboard, and can pause and restart', a
   const canvas = page.getByLabel('Shuttle driving area');
   await expect(canvas).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Pick up one passenger' })).toBeVisible();
+  await expect(page.locator('#controls-help')).toContainText('Arrows or WASD. Shift for Gas, P to pause, R to restart.');
+  await expect(page.locator('#controls-help')).toContainText('D-pad or left stick. South button or right trigger for Gas, Start to pause.');
   await page.keyboard.down('ArrowUp');
   await advance(page, 1_000);
   expect(await snapshot(page)).toMatchObject({
@@ -40,7 +43,7 @@ test('boots and renders, drives from the keyboard, and can pause and restart', a
   await page.keyboard.press('Space');
   await advance(page, 50);
   await expect(canvas).toBeFocused();
-  await expect(page.getByRole('status')).toHaveText('Ready. Press Gas or Reverse to start.');
+  await expect(page.getByRole('status')).toHaveText(ready);
   await expect(page.locator('#time')).toHaveText('0.0 s');
   await expect(page.locator('#crashes')).toHaveText('0');
 
@@ -64,40 +67,91 @@ test('boots and renders, drives from the keyboard, and can pause and restart', a
   expect(errors).toEqual([]);
 });
 
-test('accepts steering and Gas from a standard controller', async ({ page }) => {
+test('drives with WASD and Shift, gives Down priority, and accepts P and R', async ({ page }) => {
   test.setTimeout(90_000);
   await boot(page);
-  await page.evaluate(() => {
+  await page.keyboard.down('KeyW');
+  await page.keyboard.down('KeyA');
+  await advance(page, 500);
+  const cruising = (await snapshot(page)).state.run.van;
+  expect(cruising.speed).toBeGreaterThan(0);
+  expect(cruising.yaw).toBeLessThan(0);
+  await page.keyboard.up('KeyA');
+  await page.keyboard.down('ShiftRight');
+  await advance(page, 500);
+  const boosted = (await snapshot(page)).state.run.van;
+  expect(boosted.speed - cruising.speed).toBeGreaterThan(cruising.speed);
+
+  await page.keyboard.down('KeyS');
+  await advance(page, 200);
+  const slowing = (await snapshot(page)).state.run.van;
+  expect(slowing.speed).toBeGreaterThan(0);
+  expect(slowing.speed).toBeLessThan(boosted.speed);
+  await advance(page, 500);
+  expect((await snapshot(page)).state.run.van.speed).toBeLessThan(0);
+  await page.keyboard.up('KeyW');
+  await page.keyboard.up('KeyS');
+  await page.keyboard.up('ShiftRight');
+  await page.keyboard.press('KeyP');
+  await advance(page, 50);
+  await expect(page.getByRole('status')).toHaveText('Paused.');
+  await page.keyboard.press('KeyR');
+  await advance(page, 50);
+  await expect(page.getByRole('status')).toHaveText(ready);
+});
+
+test('accepts D-pad, left stick, both Gas bindings and Start from a standard controller', async ({ page }) => {
+  test.setTimeout(90_000);
+  await boot(page);
+  const setPad = (axes: number[], held: number[]) => page.evaluate(({ axes, held }) => {
     Object.defineProperty(navigator, 'getGamepads', {
+      configurable: true,
       value: () => [{
         connected: true,
         mapping: 'standard',
-        axes: [-0.8, 0],
-        buttons: [{ pressed: true }],
+        axes,
+        buttons: Array.from({ length: 17 }, (_, index) => ({ pressed: held.includes(index) })),
       }],
     });
-  });
-  await advance(page, 750);
-  await advance(page, 750);
-  const { run } = (await snapshot(page)).state;
-  expect(run.phase).toBe('pickup');
-  expect(run.van.speed).toBeGreaterThan(2);
-  expect(run.van.yaw).toBeLessThan(0);
+  }, { axes, held });
+  // Poll the new pad state, then step the simulation with that state held.
+  const stepPad = async (axes: number[], held: number[], ms: number) => {
+    await setPad(axes, held);
+    await advance(page, 17);
+    await advance(page, ms);
+    return (await snapshot(page)).state.run.van;
+  };
+  const dpad = await stepPad([0, 0], [12, 15], 500);
+  expect(dpad.speed).toBeGreaterThan(1);
+  expect(dpad.yaw).toBeGreaterThan(0);
+  const trigger = await stepPad([-0.8, -0.8], [7], 500);
+  expect(trigger.speed - dpad.speed).toBeGreaterThan(dpad.speed);
+  expect(trigger.yaw).toBeLessThan(dpad.yaw);
+  const backing = await stepPad([0, 0.8], [], 750);
+  expect(backing.speed).toBeLessThan(0);
+  const gas = await stepPad([0, 0], [0], 650);
+  expect(gas.speed).toBeGreaterThan(0);
+  await stepPad([0, 0], [9], 100);
+  await expect(page.getByRole('status')).toHaveText('Paused.');
+  await stepPad([0, 0], [], 100);
+  await stepPad([0, 0], [9], 100);
+  await expect(page.getByRole('status')).not.toHaveText('Paused.');
 });
 
 for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 667, height: 375 }]) {
   test.describe(`touch at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
 
-    test('fits the controls and supports touch steering, Gas and Reverse', async ({ page }) => {
+    test('fits the controls, accepts two arrows together, and releases lost touches', async ({ page }) => {
       test.setTimeout(90_000);
       await boot(page);
       const gas = page.getByRole('button', { name: 'Gas' });
-      const brake = page.getByRole('button', { name: 'Brake' });
-      const reverse = page.getByRole('button', { name: 'Reverse' });
-      const stick = page.locator('#steer');
+      const up = page.getByRole('button', { name: 'Up', exact: true });
+      const down = page.getByRole('button', { name: 'Down', exact: true });
+      const left = page.getByRole('button', { name: 'Left', exact: true });
+      const right = page.getByRole('button', { name: 'Right', exact: true });
       const boxes = [];
-      for (const control of [gas, brake, reverse, stick, page.locator('#pause'), page.locator('#restart')]) {
+      for (const control of [gas, up, down, left, right, page.locator('#pause'), page.locator('#restart')]) {
         await expect(control).toBeInViewport({ ratio: 1 });
         const box = (await control.boundingBox())!;
         expect(box.width).toBeGreaterThanOrEqual(44);
@@ -109,25 +163,33 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
         }
         boxes.push(box);
       }
+      const hud = (await page.locator('#hud').boundingBox())!;
+      for (const box of boxes.slice(0, 5)) {
+        expect(box.y).toBeGreaterThan(hud.y + hud.height);
+        expect(box.x + box.width <= viewport.width / 2 || box.x >= viewport.width / 2).toBe(true);
+      }
       const gasBox = (await gas.boundingBox())!;
-      const stickBox = (await stick.boundingBox())!;
+      const upBox = (await up.boundingBox())!;
+      const leftBox = (await left.boundingBox())!;
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchStart',
         touchPoints: [
-          { id: 1, x: gasBox.x + gasBox.width / 2, y: gasBox.y + gasBox.height / 2 },
-          { id: 2, x: stickBox.x + stickBox.width * 0.8, y: stickBox.y + stickBox.height / 2 },
+          { id: 1, x: upBox.x + upBox.width / 2, y: upBox.y + upBox.height / 2 },
+          { id: 2, x: leftBox.x + leftBox.width / 2, y: leftBox.y + leftBox.height / 2 },
         ],
       });
+      await expect(up).toHaveAttribute('data-held', 'true');
+      await expect(left).toHaveAttribute('data-held', 'true');
       await advance(page, 600);
       const driving = await snapshot(page);
       expect(driving.state.run.phase).toBe('pickup');
       expect(driving.state.run.van.speed).toBeGreaterThan(1);
-      expect(driving.state.run.van.yaw).toBeGreaterThan(0);
+      expect(driving.state.run.van.yaw).toBeLessThan(0);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await advance(page, 400);
       expect((await snapshot(page)).state.run.van.speed).toBeLessThan(driving.state.run.van.speed);
-      // A finger lift whose pointerup never arrives must still release the pedal.
+      // A finger lift whose pointerup never arrives must still release Gas.
       const speedNow = async () => (await snapshot(page)).state.run.van.speed as number;
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchStart',
@@ -142,23 +204,36 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       await advance(page, 300);
       expect(await speedNow()).toBeLessThan(released);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      const reverseBox = (await reverse.boundingBox())!;
+      const downBox = (await down.boundingBox())!;
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchStart',
-        touchPoints: [{ id: 3, x: reverseBox.x + reverseBox.width / 2, y: reverseBox.y + reverseBox.height / 2 }],
+        touchPoints: [{ id: 3, x: downBox.x + downBox.width / 2, y: downBox.y + downBox.height / 2 }],
       });
       await advance(page, 1_000);
       expect(await speedNow()).toBeLessThan(0);
-      await expect(reverse).toHaveAttribute('data-held', 'true');
+      await expect(down).toHaveAttribute('data-held', 'true');
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await expect(reverse).not.toHaveAttribute('data-held');
+      await expect(down).not.toHaveAttribute('data-held');
       await page.getByRole('button', { name: 'Pause' }).tap();
       await advance(page, 50);
       await expect(page.getByRole('status')).toHaveText('Paused.');
       await page.getByRole('button', { name: 'Restart' }).tap();
       await advance(page, 50);
-      await expect(page.getByRole('status')).toHaveText('Ready. Press Gas or Reverse to start.');
-      await reverse.focus();
+      await expect(page.getByRole('status')).toHaveText(ready);
+      const rightBox = (await right.boundingBox())!;
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [
+          { id: 5, x: gasBox.x + gasBox.width / 2, y: gasBox.y + gasBox.height / 2 },
+          { id: 6, x: rightBox.x + rightBox.width / 2, y: rightBox.y + rightBox.height / 2 },
+        ],
+      });
+      await advance(page, 500);
+      expect((await snapshot(page)).state.run.van.yaw).toBeGreaterThan(0);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.getByRole('button', { name: 'Restart' }).tap();
+      await advance(page, 50);
+      await down.focus();
       await page.keyboard.press('Enter');
       await advance(page, 50);
       expect((await snapshot(page)).state.run.phase).toBe('pickup');
@@ -192,7 +267,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
         const hud = document.querySelector('#goal')!;
         const canceled = (target: Element, type: string) =>
           !target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
-        const driving = [...document.querySelectorAll('#game, #steer span, .pedals button')];
+        const driving = [...document.querySelectorAll('#game, #preview-controls button, .arrow-pad span')];
         return {
           selectionDisabled: [hud, ...driving].every((target) => getComputedStyle(target).userSelect === 'none'),
           nativeEventsBlocked: ['selectstart', 'contextmenu', 'dragstart'].every((type) => canceled(hud, type)),
