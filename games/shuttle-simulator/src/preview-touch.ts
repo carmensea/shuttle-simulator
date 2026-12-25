@@ -47,8 +47,11 @@ export function mountTouchControls(playerIndex: number, send: (frame: ActionFram
   }, { signal });
 
   return {
-    setEnabled(next: boolean) {
+    setLayout(layout: 'menu' | 'gameplay' | 'loading') {
+      const next = layout !== 'menu';
+      overlay.setLayout(layout);
       enabled = next;
+      layer.setAttribute('aria-label', layout === 'loading' ? 'Touch walking controls' : 'Touch driving controls');
       overlay.setEnabled(next);
       layer.inert = !next;
     },

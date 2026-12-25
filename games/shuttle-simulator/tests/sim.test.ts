@@ -2,7 +2,8 @@ import { FIXED_DT, SeededRng } from '@gm/sdk/core';
 import type { ActionFrame, HostApi } from '@ogm/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone, lanePose, terminal, tower, vanRadius, type Point } from '../src/city.js';
+import { AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone, lanePose, lanes, terminal, tower, vanRadius, type Point } from '../src/city.js';
+import { canHandleLuggage, createLoadingStop, headingTo, luggageTarget, seatPosition } from '../src/luggage.js';
 import { currentRoute, roadGraph, routeHint } from '../src/navigation.js';
 import { lightAhead, lightAt, signals, trafficStops } from '../src/signals.js';
 import { createGame } from '../src/game.js';
@@ -32,52 +33,81 @@ function airportRun(seed: number, knobs = tuning) {
   return run;
 }
 
-function driveRide(state: RunState, slot: number, knobs = tuning) {
+function loadPickup(state: RunState, knobs = emptyRoad, deliberate = false) {
+  const initialTick = state.elapsedTicks;
+  while (state.loading) {
+    const stop = state.loading;
+    if (canHandleLuggage(stop, state.van, false)) {
+      if (deliberate) hold(state, coast, 30, knobs);
+      stepRun(state, { ...coast, action: true }, knobs);
+    } else {
+      const walker = stop.walker!;
+      const point = luggageTarget(stop, state.van).point;
+      const goal = { ...point, x: Math.max(seatPosition(state.van).x, point.x) };
+      const error = headingTo(walker, goal) - walker.yaw;
+      const turn = Math.atan2(Math.sin(error), Math.cos(error));
+      stepRun(state, { ...coast, steer: clamp(turn * 5, -1, 1), up: Math.abs(turn) < 0.45 }, knobs);
+    }
+    if (state.elapsedTicks - initialTick > 45 / FIXED_DT) {
+      throw new Error(`Scripted loading stalled: ${JSON.stringify(state.loading)}`);
+    }
+  }
+}
+
+function driveRide(state: RunState, slot: number, knobs = tuning, extraLoadingSeconds = 0) {
   const returningFromHotel = state.trips > 0 && inZone(state.van, HOTEL);
   const airportLeg = (from: 'entrance' | 'airport') => roadGraph
     .find((edge) => edge.from === from && edge.to === (from === 'entrance' ? 'airport' : 'exit'))!
     .points.slice(1).map((point) => ({ ...point, pace: 7, stop: point === AIRPORT }));
   acceptRequest(state, slot);
-  const southTurn = [
-    { x: EAST - LANE, z: SOUTH - 10, pace: 16.5 },
-    { x: EAST - 8, z: SOUTH - LANE, pace: 9 },
-  ];
+  const turn = (corner: number) => {
+    const { entry, exit } = lanes[0].curveDistances[corner]!;
+    return [0, 0.26, 0.55, 0.84, 1].map((fraction) => ({
+      ...lanePose(0, entry + fraction * (exit - entry)), pace: 8,
+    }));
+  };
+  const southTurn = turn(3);
   const pickup = { x: LANE, z: PICKUP.z, stop: true, pace: 15 };
   const course: (Point & { pace: number; stop?: boolean })[] = [
     ...(returningFromHotel ? southTurn : []),
     ...(state.trips && !returningFromHotel ? airportLeg('airport') : []),
     ...(state.trips ? [
-      { x: 10, z: SOUTH - LANE, pace: returningFromHotel ? 16.5 : 9 },
-      { x: LANE, z: SOUTH - 8, pace: 9 },
+      ...turn(0),
     ] : []),
     pickup,
-    { x: LANE, z: NORTH + 13, pace: 10 },
-    { x: 11, z: NORTH + LANE + 0.65, pace: 8 },
-    { x: EAST - 10, z: NORTH + LANE, pace: 16.5 },
-    { x: EAST - LANE, z: NORTH + 8, pace: 9 },
+    ...turn(1),
+    ...turn(2),
     ...(state.active?.destination === 'hotel'
       ? [{ x: EAST - LANE, z: HOTEL.z, stop: true, pace: 16.5 }]
       : [...southTurn, { x: 110, z: SOUTH - LANE, pace: 9 }, ...airportLeg('entrance')]),
   ];
   let waypoint = 0;
 
-  while (state.phase === 'pickup' || state.phase === 'dropoff') {
+  while (state.active) {
+    if (state.loading) {
+      if (extraLoadingSeconds) {
+        stepRun(state, { ...coast, action: true }, knobs);
+        hold(state, coast, Math.round(extraLoadingSeconds / FIXED_DT), knobs);
+      }
+      loadPickup(state, knobs, true);
+      continue;
+    }
     const goal = course[waypoint]!;
     const { van } = state;
     const gap = distance(van, goal);
-    if (!goal.stop && gap < 4.5) waypoint++;
+    if (!goal.stop && gap < ('yaw' in goal ? 1.9 : 4.5)) waypoint++;
     if (goal === pickup && state.phase === 'dropoff') waypoint++;
 
     const remaining = distance(van, course[waypoint]!);
     const target = course[waypoint]!;
     const slowFor = target.stop ? 0 : target.pace;
-    const pace = Math.min(target.pace, Math.sqrt(slowFor ** 2 + 2 * 7 * Math.max(0, remaining - 1.5)));
+    const pace = Math.min(16.5, Math.sqrt(slowFor ** 2 + 2 * 7 * Math.max(0, remaining - 1.5)));
     const gapAhead = trafficPoses(state, knobs).reduce((gap, car) => {
       const dx = car.x - van.x;
       const dz = car.z - van.z;
       const forward = dx * Math.sin(van.yaw) - dz * Math.cos(van.yaw);
       const lateral = dx * Math.cos(van.yaw) + dz * Math.sin(van.yaw);
-      return forward > 0 && Math.abs(lateral) < 3.3 ? Math.min(gap, forward) : gap;
+      return forward > 0 && Math.abs(lateral) < 3.05 && Math.cos(car.yaw - van.yaw) > 0.25 ? Math.min(gap, forward) : gap;
     }, Infinity);
     const signal = lightAhead(van, state.elapsedTicks + 1);
     const stoppingSpeed = signal && signal.light !== 'green'
@@ -114,7 +144,7 @@ describe('fixed-step shuttle run', () => {
         }
       }
     }
-    expect(tuning['day.seconds']).toBe(485);
+    expect(tuning['day.seconds']).toBe(500);
   });
 
   it('lets a scripted driver pick up, navigate moving traffic and finish in the target time', () => {
@@ -224,6 +254,8 @@ describe('fixed-step shuttle run', () => {
     expect(run.phase).toBe('pickup');
     run.van.speed = 0;
     hold(run, coast, 1);
+    expect(run.phase).toBe('loading');
+    loadPickup(run);
     expect(run.phase).toBe('dropoff');
     Object.assign(run.van, AIRPORT, { speed: 0 });
     hold(run, coast, 1);
@@ -321,6 +353,7 @@ describe('airport navigation', () => {
     const run = airportRun(1, emptyRoad);
     Object.assign(run.van, PICKUP);
     hold(run, coast, 1);
+    loadPickup(run);
     Object.assign(run.van, { x: 130, z: SOUTH - LANE, yaw: -Math.PI / 2 });
     const approach = currentRoute(run)!;
     expect(approach.destination).toBe('airport');
@@ -498,6 +531,7 @@ describe('ride requests', () => {
     expect(onBoard(run)).toBe(0);
     Object.assign(run.van, PICKUP);
     hold(run, coast, 1);
+    loadPickup(run);
     Object.assign(run.van, { x: EAST - LANE, z: HOTEL.z - 30, yaw: Math.PI });
     expect(onBoard(run)).toBe(hotel!.passengers);
     expect(routeHint(currentRoute(run))).toMatch(/Hotel · Head south/);
@@ -511,6 +545,7 @@ describe('ride requests', () => {
     acceptRequest(run, airport!.slot);
     Object.assign(run.van, PICKUP);
     hold(run, coast, 1);
+    loadPickup(run);
     Object.assign(run.van, AIRPORT);
     hold(run, coast, 10);
     expect(run).toMatchObject({ trips: 2, airportPeople: airport!.passengers, hotelMoney: hotel!.pay });
@@ -520,6 +555,7 @@ describe('ride requests', () => {
     const run = airportRun(3);
     Object.assign(run.van, PICKUP);
     hold(run, coast, 1);
+    loadPickup(run);
     Object.assign(run.van, AIRPORT);
     run.elapsedTicks = run.durationTicks - 1;
     hold(run, coast, 20);
@@ -534,12 +570,13 @@ describe('ride requests', () => {
     run.requests = [];
     Object.assign(run.van, PICKUP);
     hold(run, coast, 1);
+    loadPickup(run);
     Object.assign(run.van, AIRPORT);
     hold(run, coast, 1);
     expect(run).toMatchObject({ phase: 'freeDrive', trips: 1, airportPeople: 12 });
     hold(run, gas, 10);
     expect(run.van.speed).toBeGreaterThan(0);
-    expect(run.elapsedTicks).toBe(12);
+    expect(run.elapsedTicks).toBeGreaterThan(12);
     run.elapsedTicks = run.durationTicks - 1;
     hold(run, coast, 1);
     expect(run.phase).toBe('complete');
@@ -547,7 +584,7 @@ describe('ride requests', () => {
   });
 });
 
-function scriptedWeek(preferHotel: (run: RunState) => boolean, seed = 1) {
+function scriptedWeek(preferHotel: (run: RunState) => boolean, seed = 1, extraLoadingSeconds = 0) {
   let run = createRun(seed);
   let hotels = 0;
   let hotelPay = 0;
@@ -559,7 +596,7 @@ function scriptedWeek(preferHotel: (run: RunState) => boolean, seed = 1) {
       const previousTrips = run.trips;
       const start = run.elapsedTicks;
       const from = start === 0 ? 'start' : inZone(run.van, HOTEL) ? 'hotel' : 'airport';
-      driveRide(run, ride.slot);
+      driveRide(run, ride.slot, tuning, extraLoadingSeconds);
       expect(run.ticketTotal, JSON.stringify({ seed, day: run.day, slot: ride.slot, trips, charge: run.lastCharge })).toBe(0);
       if (run.trips > previousTrips) {
         if (ride.destination === 'hotel') hotels++;
@@ -572,6 +609,112 @@ function scriptedWeek(preferHotel: (run: RunState) => boolean, seed = 1) {
     run = advanceDay(run, tuning);
   }
 }
+
+describe('luggage and tips', () => {
+  it('seeds varying bags and optional whole-dollar tips without changing the ride order', () => {
+    const stops = Array.from({ length: 100 }, (_, seed) => createLoadingStop(seed, 2));
+    expect(new Set(stops.map(({ bags }) => bags.length))).toEqual(new Set([2, 3, 4]));
+    expect(new Set(stops.map(({ tip }) => tip))).toEqual(new Set([0, 1, 2, 3, 4, 5]));
+    expect(stops[41]).toEqual(createLoadingStop(41, 2));
+    for (const stop of stops) expect(new Set(stop.bags).size).toBe(stop.bags.length);
+  });
+
+  it('locks the van, keeps the clock running and bounds the walk beside the van', () => {
+    const run = airportRun(1, emptyRoad);
+    Object.assign(run.van, PICKUP);
+    stepRun(run, coast, emptyRoad);
+    const parked = structuredClone(run.van);
+    hold(run, gas, 30);
+    expect(run.van).toEqual(parked);
+    expect(run.loading?.walker).toBeNull();
+
+    stepRun(run, { ...coast, action: true }, emptyRoad);
+    const aligned = structuredClone(run.van);
+    const stop = run.loading!;
+    const walker = stop.walker!;
+    walker.yaw = -Math.PI / 2;
+    hold(run, { ...gas, up: true }, 120);
+    expect(walker.x).toBeGreaterThan(run.van.x + 1);
+    expect(run.van).toEqual(aligned);
+    expect(run.elapsedTicks).toBe(152);
+    expect(onBoard(run)).toBe(0);
+
+    // Walk toward the rear, then toward the road and verify the kerb-side boundary.
+    walker.yaw = Math.PI;
+    hold(run, up, 180);
+    expect(walker.z - run.van.z).toBeCloseTo(4.6);
+    walker.yaw = -Math.PI / 2;
+    hold(run, up, 180);
+    expect(walker.x).toBeCloseTo(6.1);
+    expect(stop.loaded).toBe(0);
+  });
+
+  it('supports easy reach without an aiming or timing requirement', () => {
+    const run = airportRun(1, emptyRoad);
+    Object.assign(run.van, PICKUP);
+    stepRun(run, coast, emptyRoad);
+    stepRun(run, { ...coast, action: true }, emptyRoad);
+    const stop = run.loading!;
+    const { point } = luggageTarget(stop, run.van);
+    Object.assign(stop.walker!, { x: point.x + 1.9, z: point.z, yaw: Math.PI / 2 });
+    stepRun(run, { ...coast, action: true }, emptyRoad);
+    expect(stop.carrying).toBe(false);
+    stepRun(run, { ...coast, action: true, easierLuggage: true }, emptyRoad);
+    expect(stop.carrying).toBe(true);
+    expect(stop.loaded).toBe(0);
+  });
+
+  it('restores a carried bag, pays once on the last load and resets today’s earnings and bags', async () => {
+    const game = createGame();
+    const host = { rng: new SeededRng(1) } as unknown as HostApi;
+    const instance = await game.module.mount(host, DEFAULT_DESIGN);
+    const step = (actions: ActionFrame['actions']) => game.step({ tick: 0, playerIndex: 0, source: 'keyboard', actions });
+    const legacy = instance.serialize();
+    Object.assign(legacy.data.run, { day: 2, openingMoney: 20 });
+    for (const key of ['tips', 'priorTips', 'lastTip', 'loading']) Reflect.deleteProperty(legacy.data.run, key);
+    instance.restore(legacy);
+    expect(game.state().run).toMatchObject({ tips: 0, priorTips: 0, loading: null });
+    const run = game.state().run;
+    run.priorTips = 7;
+    step({ ride1: true });
+    Object.assign(run.van, PICKUP);
+    step({});
+    step({ action: true });
+    const stop = run.loading!;
+    const originalBags = [...stop.bags];
+    const seededTip = stop.tip;
+    stop.tip = 4;
+
+    Object.assign(stop.walker!, luggageTarget(stop, run.van).point);
+    step({ action: true });
+    expect(stop.carrying).toBe(false);
+    step({});
+    step({ action: true });
+    expect(stop.carrying).toBe(true);
+    const saved = instance.serialize();
+    instance.restore(saved);
+    const restored = game.state().run;
+    const restoredStop = restored.loading!;
+    expect(restoredStop.carrying).toBe(true);
+    while (restoredStop.loaded < restoredStop.bags.length) {
+      Object.assign(restoredStop.walker!, luggageTarget(restoredStop, restored.van).point);
+      step({});
+      step({ action: true });
+    }
+    expect(restored).toMatchObject({ tips: 4, phase: 'loading', lastTip: { amount: 4 } });
+    expect(balance(restored)).toBe(24);
+    step({ action: true, gas: true });
+    expect(restored).toMatchObject({ tips: 4, phase: 'loading', van: { speed: 0 } });
+    step({ restart: true });
+    const restarted = game.state().run;
+    expect(restarted).toMatchObject({ priorTips: 7, tips: 0, lastTip: null, loading: null });
+    expect(balance(restarted)).toBe(20);
+    step({ ride1: true });
+    Object.assign(restarted.van, PICKUP);
+    step({});
+    expect(restarted.loading).toMatchObject({ bags: originalBags, tip: seededTip, loaded: 0, carrying: false });
+  });
+});
 
 describe('signals and charges', () => {
   const northbound = signals.find(({ corner, lane }) => corner === 1 && lane === 0)!;
@@ -653,7 +796,7 @@ describe('work week', () => {
     expect(weeklyPassengers(run)).toBe(AIRPORT_QUOTA * 1.2);
     expect(hotels).toBe(3);
     expect(weekOutcome(run)).toBe('met');
-    const net = hotelPay + WEEK_BONUS - tuning['week.livingbill'] - run.priorRepairTotal - run.repairTotal;
+    const net = hotelPay + run.priorTips + run.tips + WEEK_BONUS - tuning['week.livingbill'] - run.priorRepairTotal - run.repairTotal;
     expect(balance(run)).toBe(net);
     const next = advanceDay(run, tuning);
     expect(next).toMatchObject({ week: 2, day: 1, phase: 'requests' });
@@ -662,28 +805,30 @@ describe('work week', () => {
     expect(advanceDay(next, tuning)).toBe(next);
   });
 
-  it('can trade one airport ride for a hotel ride and misses if it favours hotels', () => {
+  it('can trade an airport ride for a hotel ride and can miss with longer loading stops', () => {
     const airportFirst = scriptedWeek(() => false);
     const mixed = scriptedWeek((run) => run.day === 1 && run.trips === 0);
     const hotelFirst = scriptedWeek(() => true);
+    const slower = scriptedWeek(() => true, 1, 22);
     expect(mixed.hotels).toBe(4);
     expect(weeklyPassengers(mixed.run)).toBe(228);
     expect(weekOutcome(mixed.run)).toBe('met');
     expect(hotelFirst.hotels).toBe(5);
-    expect(weeklyPassengers(hotelFirst.run)).toBe(192);
-    expect(weekOutcome(hotelFirst.run)).toBe('missed');
+    expect(weeklyPassengers(hotelFirst.run)).toBe(216);
+    expect(weeklyPassengers(slower.run)).toBeLessThan(AIRPORT_QUOTA);
+    expect(weekOutcome(slower.run)).toBe('missed');
 
     const trips = [...airportFirst.trips, ...mixed.trips, ...hotelFirst.trips];
     for (const [from, to, min, max] of [
-      ['start', 'airport', 80, 110], ['airport', 'airport', 88, 125],
-      ['start', 'hotel', 48, 68], ['airport', 'hotel', 64, 67], ['hotel', 'airport', 115, 162],
+      ['start', 'airport', 74, 107], ['airport', 'airport', 81, 125],
+      ['start', 'hotel', 49, 68], ['airport', 'hotel', 60, 70], ['hotel', 'airport', 109, 155],
     ] as const) {
       const seconds = trips.filter((trip) => trip.from === from && trip.to === to).map((trip) => trip.seconds);
       expect([Math.min(...seconds), Math.max(...seconds)]).toEqual([min, max]);
     }
-    const { run, hotelPay } = hotelFirst;
+    const { run, hotelPay } = slower;
     expect(run.settlement).toEqual({
-      bill: 450, owed: 450 - hotelPay + run.priorRepairTotal + run.repairTotal, cashLeft: 0,
+      bill: 450, owed: 450 - hotelPay - run.priorTips - run.tips + run.priorRepairTotal + run.repairTotal, cashLeft: 0,
     });
     expect(advanceDay(run, tuning)).toBe(run);
   });

@@ -1,6 +1,6 @@
 # Shuttle Simulator: plan v1
 
-Status: approved by the owner, 2026-12-24. Source: the owner's handwritten notes dated 11/11/26 (page 1 and "Level 1", page 3 of 4).
+Status: approved by the owner, 2026-12-24. Sources: the owner's handwritten notes dated 11/11/26 (page 1 and "Level 1", page 3 of 4) and later owner requests quoted below.
 **Owner's** = from the notes or confirmed by the owner. **Proposed** = our suggestion, open to change. All numbers are first guesses to tune by playing.
 
 ## The game in one line
@@ -82,7 +82,7 @@ The source packs live in the ignored `assets-library/` directory. `node scripts/
 
 | Need | Pack | In use |
 |---|---|---|
-| Player shuttle | Game geometry | Dark cockpit and rear-view mirror showing up to 12 seated riders |
+| Player shuttle | Shuttle Kit and game geometry | Neutral minibus with animated luggage door, dark cockpit and rear-view mirror showing up to 12 seated riders |
 | Traffic | Kenney Car Kit 3.1 (CC0) | Van, taxi and sedan with rolling wheels |
 | Passengers | Kenney Mini Characters 1.0 (CC0) | Two idle characters at pick-up |
 | Buildings | Kenney City Kit Suburban 2.0 (CC0) | Two house models fitted to the existing collision boxes |
@@ -90,7 +90,7 @@ The source packs live in the ignored `assets-library/` directory. `node scripts/
 | Bay props | KayKit City Builder Bits 1.0 by Kay Lousberg (CC0) | Streetlights and benches |
 | Road surfaces | Kenney Road Block Kit 2.0 (CC0) | Grass and sidewalk straight and corner tiles, with lane dashes and stop lines in game geometry |
 | Airport terminal | Game geometry | Terminal, control tower and sign |
-| Spilled items, lunch, suitcases, music and sound | Pending selection | Planned |
+| Spilled items, lunch, music and sound | Pending selection | Planned |
 
 Pack licence files were checked before use. Pack files stay outside Git. Asset-free builds use the original stand-ins.
 
@@ -107,16 +107,23 @@ Pack licence files were checked before use. Pack files stay outside Git. Asset-f
 ## Step 3, piece 1 · Trips
 
 - **Owner’s:** “i don't want the time to be 5mins. it's like in animal crossing or other games where there's a shift 9-5 but not by the minute. time just passes”. Pick the next ride from a short list, one at a time. Only airport drop-offs count people. Hotel drop-offs pay money.
-- **Proposed:** Display 9:00 AM through 5:00 PM in 15-game-minute steps, with a tunable default shift of 485 real seconds. The clock stops in menus and pause. Screen readers can read the clock on demand.
+- **Proposed:** Display 9:00 AM through 5:00 PM in 15-game-minute steps, with a tunable default shift of 500 real seconds. The clock stops in menus and pause. Screen readers can read the clock on demand.
 - **Proposed:** Share one pick-up bay. The van stays at the last drop-off between rides. Use the clockwise city loop for pick-up and hotel. Take the airport access road to the terminal and the return lane back to the loop.
-- The shift ends at 5:00 PM. An unfinished ride earns nothing. After the final ride, keep driving until closing time. Review airport passengers, hotel pay, trips, crashes and repair costs, then start another day.
+- The shift ends at 5:00 PM. An unfinished ride earns no drop-off credit. A tip earned when loading is complete still counts. After the final ride, keep driving until closing time. Review airport passengers, hotel pay, trips, crashes and repair costs, then start another day.
+
+## Step 3, piece 2 · Luggage and tips
+
+- **Owner’s:** “i want the user to get out of the car, have to pick up the bags to help people put them up.  sometimes they get tipped. 1-5$.”
+- **Proposed:** Generate two to four bags per request from the week, day and ride slot. Walk in a bounded kerb-side area and move one bag at a time to the rear door. Show progress and identify the next bag, the luggage door or the way back into the van. The shift clock runs throughout loading. The driver's seat and all bags loaded are required to leave.
+- **Proposed:** Use the same joystick, arrows or WASD to walk and turn. One Action button handles each interaction and works without aiming. **Easy luggage reach** in Help extends the range from 1.45 to 2.35 metres. The shuttle aligns with the kerb on exit.
+- **Proposed:** A seeded 50% chance of a single whole-dollar tip in the owner’s range after the last bag is loaded. Tips enter cash immediately and appear in day and week summaries. Restarting the day resets today's tips and luggage and repeats the same seeded pickup for each request.
 
 ## Step 4, piece 1 · Weekly quota
 
 - **Owner’s:** Five days, 200 airport passengers, one $500 lump-sum payment at the end of a successful week, with money carried forward. Missing the quota ends the run.
 - **Proposed:** Offer four airport groups of 12 and one hotel group of one to three, seeded by day. Twenty airport rides yield 240 passengers, a 20% margin. Seventeen rides yield 204 and sixteen yield 192. Default traffic speed is 9.5 m/s.
-- **Measured with the airport access road:** At the proposed 485-second shift, the airport-first driver delivered 240 on each of seeds 1–5 and had zero red-light tickets. On seed 1 it also finished three hotel rides for $75. Taking the hotel first on day one yielded 228 airport passengers and four hotel rides for $120. Taking the hotel first every day yielded 192 airport passengers and five hotel rides for $150.
-- **Measured trip times on seed 1:** Completed rides across those three strategies took 80–110 seconds from shift start to the airport, 88–125 seconds airport to airport, 48–68 seconds from shift start to the hotel, 64–67 seconds airport to hotel, and 115–162 seconds hotel to airport. Times include the drive to pick-up and waits at lights.
+- **Measured with luggage loading and the 500-second shift:** The airport-first scripted driver delivered 240 passengers on seeds 1–5 with zero red-light tickets. On seed 1 it also completed three hotel rides for $75. Taking a hotel first on day one yielded 228 airport passengers and four hotel rides for $120. Taking the hotel first every day yielded 216 airport passengers. A slower hotel-first driver missed the quota when it spent another 22 seconds at each loading stop.
+- **Measured trip times on seed 1:** The first three strategies took 74–107 seconds from shift start to the airport, 81–125 seconds airport to airport, 49–68 seconds from shift start to the hotel, 60–70 seconds airport to hotel, and 109–155 seconds hotel to airport. These times include the drive to pick-up, walking, loading, and waiting at lights.
 
 ## Step 4, piece 2 · Weekly living bill
 

@@ -1,12 +1,13 @@
 import { FIXED_DT } from '@gm/sdk/core';
 import {
-  AmbientLight, AnimationMixer, BoxGeometry, CanvasTexture, DirectionalLight, Fog, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  AmbientLight, AnimationMixer, type AnimationAction, BoxGeometry, CanvasTexture, DirectionalLight, Fog, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   PerspectiveCamera, PlaneGeometry, Scene, SRGBColorSpace, Vector3, type Object3D,
 } from 'three';
 
 import {
   AIRPORT, BOUNDS, EAST, HOTEL, NORTH, PICKUP, ROAD_HALF, SOUTH, airportRoads, buildings, centreLine, clamp, pathPose, roads, roadTiles, terminal, tower, TILE_SIZE, type Box,
 } from './city.js';
+import { bagPosition, bagStyles, luggageTarget, SHUTTLE } from './luggage.js';
 import { createMirror } from './mirror.js';
 import { currentRoute, type Route } from './navigation.js';
 import { createRoadGuide } from './route-art.js';
@@ -16,11 +17,10 @@ import { MAX_CARS, onBoard, trafficPoses, type RunState } from './sim.js';
 import type { Tuning } from './tuning.js';
 
 // Vehicle coordinates in metres. The shuttle faces +Z, so its left is +X.
-const SHUTTLE = { length: 4.15, width: 1.65, height: 2.05 };
 const DRIVER_EYE = { x: SHUTTLE.width * 0.25, y: 1.63, z: 0.55 };
 const VIEW_PITCH = 6 * Math.PI / 180;
 
-export function createScene() {
+export function createScene(prefersReducedMotion = () => false) {
   const scene = new Scene();
   scene.background = new Fog(0xaab8bf, 55, 145).color;
   scene.fog = new Fog(scene.background, 55, 145);
@@ -180,6 +180,8 @@ export function createScene() {
   box(passengerBox, 0, 0.61, 0, 0.47, 1.22, 0.4, 0x657987);
   box(passengerBox, 0, 1.39, 0, 0.31, 0.34, 0.31, 0xd1c1a9);
   passenger.add(passengerBox);
+  box(passengerBox, 0, 0.56, -1.2, 0.46, 1.12, 0.37, 0x786653);
+  box(passengerBox, 0, 1.27, -1.2, 0.31, 0.32, 0.31, 0xa56e52);
   const idleMixers: AnimationMixer[] = [];
   scene.add(passenger);
 
@@ -220,6 +222,59 @@ export function createScene() {
   box(wheel, 0, -0.08, 0, 0.05, 0.19, 0.036, 0x242424);
   box(wheel, 0, 0, -0.024, 0.11, 0.085, 0.05, 0x505050);
 
+  const exterior = new Group();
+  exterior.name = 'shuttle-exterior';
+  van.add(exterior);
+  const exteriorFallback = new Group();
+  exterior.add(exteriorFallback);
+  const paint = 0xbdb7a9;
+  box(exteriorFallback, 0, 0.46, 0, SHUTTLE.width, 0.46, SHUTTLE.length, paint);
+  box(exteriorFallback, 0, 1.94, 0, SHUTTLE.width, 0.2, SHUTTLE.length, paint);
+  box(exteriorFallback, 0, 1.26, 1.84, SHUTTLE.width, 1.2, 0.4, 0x4d4a46);
+  for (const side of [-1, 1]) {
+    box(exteriorFallback, side * 0.77, 1.25, 0.24, 0.13, 1.2, 3.62, 0x595653);
+    for (const z of [-1.24, 1.31]) box(exteriorFallback, side * 0.7, 0.22, z, 0.24, 0.44, 0.55, 0x292826);
+  }
+  const hatch = new Group();
+  hatch.name = 'fallback-luggage-door';
+  hatch.position.set(0, 1.8, -SHUTTLE.length / 2);
+  exteriorFallback.add(hatch);
+  box(hatch, 0, -0.55, 0, 1.53, 1.1, 0.07, paint);
+  box(hatch, 0, -0.87, -0.045, 0.32, 0.08, 0.035, 0x3c3935);
+
+  function makeBag(parent: Group, style: typeof bagStyles[number]) {
+    const bag = new Group();
+    const [width, height, depth] = style.size;
+    box(bag, 0, height / 2, 0, width, height, depth, style.color);
+    box(bag, 0, height + 0.035, 0, width * 0.4, 0.07, 0.1, 0x302720);
+    if (style.name === 'Green backpack') box(bag, 0, height * 0.45, depth / 2, width * 0.8, height * 0.42, 0.13, 0x353e2b);
+    if (style.name === 'Red upright case') {
+      for (const side of [-1, 1]) box(bag, side * 0.17, 0.035, 0, 0.09, 0.08, depth + 0.03, 0x302720);
+    }
+    parent.add(bag);
+    return bag;
+  }
+  const luggage = new Group();
+  luggage.name = 'pickup-luggage';
+  scene.add(luggage);
+  const bags = bagStyles.map((style) => makeBag(luggage, style));
+  const hands = new Group();
+  hands.position.set(0.37, -0.66, -0.88);
+  camera.add(hands);
+  const heldBags = bagStyles.map((style) => {
+    const bag = makeBag(hands, style);
+    bag.scale.setScalar(0.64);
+    return bag;
+  });
+  const luggageMarker = new Group();
+  luggageMarker.name = 'luggage-target';
+  scene.add(luggageMarker);
+  box(luggageMarker, 0, 0, 0, 0.26, 0.26, 0.26, 0x282522).rotation.z = Math.PI / 4;
+  box(luggageMarker, 0, 0, 0, 0.19, 0.19, 0.28, 0xffde7b).rotation.z = Math.PI / 4;
+
+  let luggageAnimation: { mixer: AnimationMixer; open: AnimationAction; close: AnimationAction } | undefined;
+  let currentDoorAction: AnimationAction | undefined;
+
   function trafficVehicle(color: number) {
     const group = new Group();
     box(group, 0, 0.48, 0, 1.7, 0.63, 2.37, color);
@@ -241,10 +296,28 @@ export function createScene() {
 
   const art = createArtScope();
   let artLoading: Promise<boolean[]> | undefined;
-  let reduceMotion = () => false;
-  function loadArt(load: LoadModel, prefersReducedMotion = () => false) {
-    reduceMotion = prefersReducedMotion;
+  function loadArt(load: LoadModel) {
     artLoading ??= Promise.all([
+      art.use(load, 'shuttle-kit/minibus-blue.glb', ({ scene: model, animations }) => {
+        const open = animations.find(({ name }) => name === 'luggage-open');
+        const close = animations.find(({ name }) => name === 'luggage-close');
+        if (!open || !close) return false;
+        // Use the existing local kit and render its painted exterior in neutral greys.
+        model.traverse((object) => {
+          if (!(object instanceof Mesh)) return;
+          for (const material of [object.material].flat()) {
+            material.onBeforeCompile = (shader: { fragmentShader: string }) => {
+              shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+                diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));`);
+            };
+          }
+        });
+        const mixer = new AnimationMixer(model);
+        luggageAnimation = { mixer, open: mixer.clipAction(open), close: mixer.clipAction(close) };
+        exterior.add(model);
+        exteriorFallback.visible = false;
+        return true;
+      }),
       ...['van', 'taxi', 'sedan'].map((name, variant) =>
         art.use(load, `kenney-car-kit/${name}.glb`, ({ scene: model }) => {
           for (let i = variant; i < cars.length; i += 3) {
@@ -354,12 +427,51 @@ export function createScene() {
       mirror.resize(width, height);
     },
     sync(state: RunState, tuning: Tuning, route: Route = currentRoute(state)) {
-      guide.sync(route);
-      mirror.sync(onBoard(state));
+      const stop = state.loading;
+      const walker = stop?.walker;
+      guide.sync(walker ? null : route);
+      mirror.sync(onBoard(state), !walker);
       const { x, z, yaw } = state.van;
       van.position.set(x, 0, z);
       van.rotation.y = Math.PI - yaw;
       wheel.rotation.z = state.van.steering * Math.PI / 2;
+      cockpit.visible = !walker;
+      exterior.visible = !!walker;
+      if (walker) {
+        if (camera.parent !== scene) scene.add(camera);
+        camera.position.set(walker.x, 1.63, walker.z);
+        camera.rotation.set(-Math.PI / 16, -walker.yaw, 0, 'YXZ');
+        const { point } = luggageTarget(stop, state.van);
+        luggageMarker.position.set(point.x, stop.carrying ? 1.43 : 1.05, point.z);
+        luggageMarker.rotation.y = -walker.yaw;
+        const opening = stop.loaded < stop.bags.length;
+        const seconds = prefersReducedMotion() ? Infinity : (state.elapsedTicks - stop.doorTick) * FIXED_DT;
+        hatch.rotation.x = (opening ? 1 : -1) * Math.min(1, seconds / 0.55) * 1.25 + (opening ? 0 : 1.25);
+        if (luggageAnimation) {
+          const action = opening ? luggageAnimation.open : luggageAnimation.close;
+          if (action !== currentDoorAction) {
+            currentDoorAction?.stop();
+            action.reset().play().paused = true;
+            currentDoorAction = action;
+          }
+          action.time = Math.min(seconds, action.getClip().duration);
+          luggageAnimation.mixer.update(0);
+        }
+      } else if (camera.parent !== van) {
+        van.add(camera);
+        camera.position.set(DRIVER_EYE.x, DRIVER_EYE.y, DRIVER_EYE.z);
+        camera.rotation.set(-VIEW_PITCH, Math.PI, 0, 'YXZ');
+      }
+      luggageMarker.visible = !!walker;
+      for (const [style, bag] of bags.entries()) {
+        const index = stop?.bags.indexOf(style) ?? -1;
+        bag.visible = !!stop && index >= stop.loaded && !(index === stop.loaded && stop.carrying);
+        if (bag.visible) {
+          const point = bagPosition(state.van, index);
+          bag.position.set(point.x, 0, point.z);
+        }
+        heldBags[style]!.visible = !!walker && !!stop?.carrying && index === stop.loaded;
+      }
       const traffic = trafficPoses(state, tuning);
       for (const [i, { root, wheels }] of cars.entries()) {
         const car = traffic[i];
@@ -375,14 +487,15 @@ export function createScene() {
         const active = ['red', 'amber', 'green'].indexOf(lightAt(signal, state.elapsedTicks));
         lamps.forEach((lamp, index) => { lamp.material = index === active ? lampMaterials[index]! : darkLamp; });
       }
-      passenger.visible = state.phase === 'pickup';
+      passenger.visible = state.phase === 'pickup' || !!stop;
+      passenger.position.set(stop ? 11.8 : 9.8, 0, stop ? state.van.z + 1.85 : 47.7);
       if (passenger.visible && idleMixers.length) {
-        const idleTime = reduceMotion() ? 0 : state.elapsedTicks * FIXED_DT;
+        const idleTime = prefersReducedMotion() ? 0 : state.elapsedTicks * FIXED_DT;
         for (const mixer of idleMixers) mixer.setTime(idleTime);
       }
       camera.getWorldPosition(eyeWorld);
       return {
-        pickup: passenger.visible ? labelPosition(pickupLabel) : null,
+        pickup: passenger.visible && !stop ? labelPosition(pickupLabel) : null,
         airport: state.phase === 'dropoff' && state.active?.destination === 'airport' ? labelPosition(airportLabel) : null,
         hotel: state.phase === 'dropoff' && state.active?.destination === 'hotel' ? labelPosition(hotelLabel) : null,
       };
@@ -403,6 +516,10 @@ export function createScene() {
       darkLamp.dispose();
       for (const material of lampMaterials) material.dispose();
       if (roadArt.visible) ground.material.dispose();
+      if (luggageAnimation) {
+        luggageAnimation.mixer.stopAllAction();
+        luggageAnimation.mixer.uncacheRoot(luggageAnimation.mixer.getRoot());
+      }
       art.dispose();
       scene.clear();
       geometry.dispose();

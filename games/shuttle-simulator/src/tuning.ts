@@ -14,7 +14,7 @@ const sliders = {
   'traffic.count': ['Traffic cars', 10, 0, 14, 1],
   'traffic.speed': ['Traffic speed (m/s)', 9.5, 3, 15, 0.5],
   'traffic.variation': ['Traffic speed variation', 0.25, 0, 0.45, 0.05],
-  'day.seconds': ['Shift duration (real seconds)', 485, 60, 600, 1],
+  'day.seconds': ['Shift duration (real seconds)', 500, 60, 600, 1],
   'day.requests': ['Ride requests per day', 5, 2, 6, 1],
   'day.airportrequests': ['Airport requests per day', 4, 1, 5, 1],
   'day.airportgroup': ['Passengers per airport request', 12, 1, 12, 1],

@@ -1,9 +1,10 @@
 import { InstancedMesh, Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { AIRPORT } from '../src/city.js';
+import { AIRPORT, PICKUP } from '../src/city.js';
+import { luggageTarget, seatPosition } from '../src/luggage.js';
 import { createScene } from '../src/scene.js';
-import { acceptRequest, createRun } from '../src/sim.js';
+import { acceptRequest, createRun, stepRun } from '../src/sim.js';
 import { DEFAULT_DESIGN } from '../src/tuning.js';
 
 describe('driver view', () => {
@@ -48,6 +49,50 @@ describe('driver view', () => {
       run.phase = 'freeDrive';
       sync();
       expect(riderMeshes.count).toBe(0);
+    } finally {
+      view.dispose();
+    }
+  });
+
+  it.each([[320, 568], [667, 375]])('draws the kerb-side view and target at %sx%s', (width, height) => {
+    const view = createScene(() => true);
+    try {
+      const knobs = DEFAULT_DESIGN.globals;
+      const run = createRun(1);
+      const coast = { steer: 0, up: false, down: false, gas: false, brake: false };
+      acceptRequest(run, 0);
+      Object.assign(run.van, PICKUP);
+      stepRun(run, coast, knobs);
+      stepRun(run, { ...coast, action: true }, knobs);
+      view.resize(width, height);
+      view.sync(run, knobs);
+      const stop = run.loading!;
+      const marker = view.scene.getObjectByName('luggage-target')!;
+      const exterior = view.scene.getObjectByName('shuttle-exterior')!;
+      const hatch = view.scene.getObjectByName('fallback-luggage-door')!;
+      const cockpit = view.scene.getObjectByName('driver-cockpit')!;
+      expect(exterior.visible).toBe(true);
+      expect(hatch.rotation.x).toBeGreaterThan(1);
+      expect(cockpit.visible).toBe(false);
+      expect(view.scene.getObjectByName('rear-view-mirror')?.visible).toBe(false);
+      const { x, z } = stop.walker!;
+      expect(view.camera.getWorldPosition(new Vector3()).toArray()).toEqual([x, 1.63, z]);
+      const projected = marker.getWorldPosition(new Vector3()).project(view.camera);
+      expect(Math.abs(projected.x)).toBeLessThan(0.8);
+      expect(Math.abs(projected.y)).toBeLessThan(0.8);
+      expect(projected.z).toBeLessThan(1);
+
+      // Exercise the hatch and camera after the last load.
+      Object.assign(stop.walker!, seatPosition(run.van));
+      stop.loaded = stop.bags.length;
+      view.sync(run, knobs);
+      expect(marker.position.x).toBe(luggageTarget(stop, run.van).point.x);
+      expect(hatch.rotation.x).toBe(0);
+      stepRun(run, { ...coast, action: true }, knobs);
+      view.sync(run, knobs);
+      expect(cockpit.visible).toBe(true);
+      expect(marker.visible).toBe(false);
+      expect(exterior.visible).toBe(false);
     } finally {
       view.dispose();
     }

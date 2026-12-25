@@ -6,9 +6,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createScene } from '../src/scene.js';
 import { createArtScope } from '../src/scene-art.js';
-import { AIRPORT, buildings, EAST, LANE, NORTH, SOUTH, TILE_SIZE, roadTiles } from '../src/city.js';
+import { AIRPORT, buildings, EAST, LANE, NORTH, PICKUP, SOUTH, TILE_SIZE, roadTiles } from '../src/city.js';
 import { signals } from '../src/signals.js';
-import { acceptRequest, createRun } from '../src/sim.js';
+import { acceptRequest, createRun, stepRun } from '../src/sim.js';
 import { DEFAULT_DESIGN } from '../src/tuning.js';
 
 const publicArt = new URL('../public/assets/', import.meta.url);
@@ -59,6 +59,45 @@ describe('optional art lifetime', () => {
 });
 
 describe.skipIf(!existsSync(new URL(trafficModelPath, publicArt)))('synced art', () => {
+  it('plays the local luggage-door clips when the exterior is visible', async () => {
+    vi.stubGlobal('self', globalThis);
+    vi.stubGlobal('ProgressEvent', Event);
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1 }));
+    const view = createScene();
+    try {
+      const path = 'shuttle-kit/minibus-blue.glb';
+      const loader = new GLTFLoader();
+      const installed = await view.loadArt(async (name) => {
+        if (name !== path) throw new Error('Test loads only the shuttle');
+        return loader.parseAsync(new Uint8Array(readAsset(name)).buffer, '');
+      });
+      expect(installed.filter(Boolean)).toHaveLength(1);
+      const run = createRun(1);
+      const settings = DEFAULT_DESIGN.globals;
+      const idle = { steer: 0, up: false, down: false, gas: false, brake: false };
+      acceptRequest(run, 0);
+      Object.assign(run.van, PICKUP);
+      stepRun(run, idle, settings);
+      stepRun(run, { ...idle, action: true }, settings);
+      const door = view.scene.getObjectByName('door-luggage')!;
+      view.sync(run, settings);
+      const closed = door.quaternion.clone();
+      run.elapsedTicks += 120;
+      view.sync(run, settings);
+      expect(door.quaternion.angleTo(closed)).toBeGreaterThan(0.5);
+      run.loading!.loaded = run.loading!.bags.length;
+      run.loading!.doorTick = run.elapsedTicks;
+      view.sync(run, settings);
+      expect(door.quaternion.angleTo(closed)).toBeGreaterThan(0.5);
+      run.elapsedTicks += 120;
+      view.sync(run, settings);
+      expect(door.quaternion.angleTo(closed)).toBeCloseTo(0);
+    } finally {
+      view.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('fits the driver view and stays within the scene draw budget at the five target sizes', async () => {
     // Load the real mesh and animation data in Node. Use a stand-in for browser image decoding.
     vi.stubGlobal('self', globalThis);
@@ -75,7 +114,7 @@ describe.skipIf(!existsSync(new URL(trafficModelPath, publicArt)))('synced art',
         const file = readAsset(path);
         return loader.parseAsync(new Uint8Array(file).buffer, `/assets/${path.slice(0, path.lastIndexOf('/') + 1)}`);
       });
-      expect(installed).toEqual(Array(12).fill(true));
+      expect(installed).toEqual(Array(13).fill(true));
       const tiles = view.scene.getObjectByName('road-tiles')!;
       expect(tiles.visible).toBe(true);
       expect(view.scene.getObjectByName('fallback-roads')?.visible).toBe(false);

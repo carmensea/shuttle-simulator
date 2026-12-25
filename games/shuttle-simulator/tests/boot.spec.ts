@@ -1,10 +1,22 @@
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { FIXED_DT } from '@gm/sdk/core';
 import { expect, test, type Page } from '@playwright/test';
 import type {} from '@gm/sdk/test';
+import { distance, inZone, PICKUP, type Point } from '../src/city.js';
+import { headingTo, luggageTarget, seatPosition } from '../src/luggage.js';
+import type { RunState } from '../src/sim.js';
+import { DEFAULT_DESIGN } from '../src/tuning.js';
 
+const hasShuttleArt = existsSync(new URL('../public/assets/shuttle-kit/minibus-blue.glb', import.meta.url));
 const hasRoadArt = existsSync(new URL('../public/assets/kenney-road-block-kit/grass-road.glb', import.meta.url));
 const hasLocalArt = existsSync(new URL('../public/assets/kenney-car-kit/van.glb', import.meta.url));
+
+async function waitForArt(page: Page) {
+  if (!hasLocalArt) return;
+  const modelCount = (hasRoadArt ? 12 : 10) + Number(hasShuttleArt);
+  await expect(page.locator('html')).toHaveAttribute('data-art-models', String(modelCount), { timeout: 30_000 });
+}
 
 async function boot(page: Page, chooseRide = true) {
   await page.goto('/?build=test');
@@ -25,13 +37,91 @@ async function chooseAirport(page: Page) {
   await advance(page, 17);
 }
 
+test('plays a full pick-up and drives off with the passengers', async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
+  await boot(page, false);
+  await waitForArt(page);
+  await expect(menu(page).getByRole('button', { name: /^Airport/ }).first()).toBeFocused();
+  await page.keyboard.press('Enter');
+  await advance(page, 17);
+
+  const run = async (): Promise<RunState> => (await snapshot(page)).state.run;
+  const hold = async (key: string, ms: number) => {
+    await page.keyboard.down(key);
+    await advance(page, ms);
+    await page.keyboard.up(key);
+  };
+  const action = async () => {
+    await hold('KeyE', 17);
+    await advance(page, 17);
+  };
+  const screenshot = (step: string) => page.screenshot({
+    path: join(testInfo.project.outputDir, `onfoot-${step}.png`),
+  });
+  const walkTo = async (point: Point) => {
+    const walker = (await run()).loading!.walker!;
+    const turn = headingTo(walker, point) - walker.yaw;
+    const shortestTurn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    await hold(shortestTurn < 0 ? 'ArrowLeft' : 'ArrowRight', Math.abs(shortestTurn) / 2.5 * 1_000);
+    await hold('ArrowUp', distance(walker, point) / 2.6 * 1_000);
+  };
+  const luggage = page.locator('#luggage-status');
+  const actionButton = page.getByRole('button', { name: 'Action', exact: true });
+
+  // The shuttle starts facing north in the lane that passes through the bay.
+  await hold('ArrowUp', 4_100);
+  await hold('Space', 1_300);
+  const parked = await run();
+  expect(parked).toMatchObject({ phase: 'loading', van: { speed: 0 }, crashes: 0 });
+  expect(inZone(parked.van, PICKUP)).toBe(true);
+  const bagCount = parked.loading!.bags.length;
+  await expect(luggage).toHaveText(`Bags loaded 0 of ${bagCount} · Get out`);
+
+  await action();
+  await expect(luggage).toHaveText(new RegExp(`Bags loaded 0 of ${bagCount} · Pick up bag 1`));
+  expect((await run()).loading!.walker).toBeTruthy();
+  await screenshot('01-get-out');
+
+  for (let loaded = 0; loaded < bagCount; loaded++) {
+    const ready = await run();
+    await walkTo(luggageTarget(ready.loading!, ready.van).point);
+    await expect(actionButton).toHaveAttribute('aria-disabled', 'false');
+    await action();
+    await expect(luggage).toHaveText(`Bags loaded ${loaded} of ${bagCount} · Load at luggage door`);
+    if (loaded === 0) await screenshot('02-carry-bag');
+
+    const carrying = await run();
+    const rear = luggageTarget(carrying.loading!, carrying.van).point;
+    // Approach the rear door from the kerb side to stay clear of the van body.
+    await walkTo({ x: seatPosition(carrying.van).x, z: rear.z });
+    await expect(actionButton).toHaveAttribute('aria-disabled', 'false');
+    await action();
+    expect((await run()).loading).toMatchObject({ loaded: loaded + 1, carrying: false });
+  }
+
+  await expect(luggage).toHaveText(`Bags loaded ${bagCount} of ${bagCount} · Get back in`);
+  await screenshot('03-all-bags-loaded');
+  const loaded = await run();
+  await walkTo(seatPosition(loaded.van));
+  await expect(actionButton).toHaveAttribute('aria-disabled', 'false');
+  await action();
+  expect(await run()).toMatchObject({ phase: 'dropoff', loading: null });
+  await expect(page.locator('#on-board')).toHaveText(`On board ${parked.active!.passengers}`);
+
+  await hold('ArrowUp', 3_000);
+  const departing = await run();
+  expect(departing).toMatchObject({ phase: 'dropoff', crashes: 0 });
+  expect(departing.van.speed).toBeGreaterThan(0);
+  expect(departing.van.z).toBeLessThan(PICKUP.z - PICKUP.depth / 2);
+});
+
 test('boots and renders, drives from the keyboard, and can pause and restart', async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(String(error)));
   await boot(page);
 
-  const canvas = page.getByLabel('Shuttle driving area');
+  const canvas = page.getByLabel('Shuttle play area');
   await expect(canvas).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Day 1 · Stop at pick-up' })).toBeVisible();
   await expect(page.locator('#light-ahead')).toHaveAttribute('role', 'status');
@@ -99,7 +189,7 @@ test('opens Help with the keyboard, pages through it and returns focus with the 
   await advance(page, 500);
   expect((await snapshot(page)).state.run).toEqual(before);
   const next = menu(page).getByRole('button', { name: 'Next' });
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     await expect(next).toBeFocused();
     await page.keyboard.press('Enter');
   }
@@ -224,7 +314,7 @@ for (const viewport of [
     test('shows the pick-up label clear of the HUD and lower control area', async ({ page }) => {
       test.setTimeout(90_000);
       await boot(page, false);
-      if (hasLocalArt) await expect(page.locator('html')).toHaveAttribute('data-art-models', hasRoadArt ? '12' : '10', { timeout: 30_000 });
+      await waitForArt(page);
       await chooseAirport(page);
       const label = page.locator('#pickup-label');
       await expect(label).toBeInViewport({ ratio: 1 });
@@ -256,6 +346,30 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       await menu(page).getByRole('button', { name: 'Close Help' }).tap();
       await advance(page, 17);
       await expect(page.locator('#preview-controls')).toBeVisible();
+    });
+
+    test('fits the Action prompt and changes touch controls for luggage', async ({ page }) => {
+      test.setTimeout(90_000);
+      await boot(page);
+      const { tick, state } = await snapshot(page);
+      Object.assign(state.run.van, PICKUP, { speed: 0 });
+      await page.evaluate(({ tick, state }) => window.__gm?.restore({ saveSchemaVersion: 1, data: state }, tick), { tick, state });
+      await advance(page, 17);
+      const action = page.getByRole('button', { name: 'Action', exact: true });
+      const luggage = page.locator('#luggage-status');
+      await expect(action).toBeInViewport({ ratio: 1 });
+      await expect(action).toHaveAttribute('aria-disabled', 'false');
+      await expect(luggage).toHaveText(/Bags loaded 0 of [234] · Get out/);
+      await action.tap();
+      await advance(page, 17);
+      await expect(luggage).toHaveText(/Bags loaded 0 of [234] · Pick up bag 1/);
+      await expect(page.getByRole('button', { name: 'Gas', exact: true })).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Brake', exact: true })).toBeHidden();
+      await expect(page.locator('[data-stick="direction"]')).toBeInViewport();
+      const { run } = (await snapshot(page)).state;
+      expect(run.loading.walker).toBeTruthy();
+      expect(run.van.speed).toBe(0);
+      expect(run.elapsedTicks).toBeGreaterThan(state.run.elapsedTicks);
     });
 
     test('fits the controls and supports floating drag, Gas, Brake and release', async ({ page }) => {
@@ -374,8 +488,9 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
       const restart = page.getByRole('button', { name: 'Restart day', exact: true });
       await expect(restart).toHaveCount(1);
-      await expect(page.locator('.run-actions:not(#menu-choices)')).toHaveAttribute('inert', '');
-      await expect(page.locator('.run-actions:not(#menu-choices)')).toHaveAttribute('aria-hidden', 'true');
+      const drivingActions = page.locator('#hud .run-actions').filter({ has: page.locator('#pause') });
+      await expect(drivingActions).toHaveAttribute('inert', '');
+      await expect(drivingActions).toHaveAttribute('aria-hidden', 'true');
       await restart.tap();
       await advance(page, 50);
       await expect(requests(page)).toBeVisible();
@@ -446,7 +561,7 @@ test('selects a hotel with the keyboard, freezes the paused clock, and announces
   await expect(menu(page).getByRole('button', { name: /^Hotel/ }).first()).toBeFocused();
   await page.keyboard.press('Enter');
   await advance(page, 1_017);
-  const canvas = page.getByLabel('Shuttle driving area');
+  const canvas = page.getByLabel('Shuttle play area');
   await expect(canvas).toBeFocused();
   const run = (await snapshot(page)).state.run;
   expect(run.active.destination).toBe('hotel');
@@ -475,11 +590,12 @@ test('selects a hotel with the keyboard, freezes the paused clock, and announces
   await advance(page, 1_000);
   expect((await snapshot(page)).state.run.van).toEqual(beforePause.van);
   await page.keyboard.up('ShiftLeft');
-  await advance(page, 485_000);
+  await advance(page, DEFAULT_DESIGN.globals['day.seconds'] * 1_000);
   await expect(clock).toHaveText('5:00 PM');
   await expect(menuStatus(page)).toContainText('Day 1 complete. The shift ended at 5:00 PM.');
   await expect(menuStatus(page)).toContainText('Airport passengers 0');
   await expect(menuStatus(page)).toContainText('Hotel pay $0');
+  await expect(menu(page).locator('#menu-tips')).toHaveText('Day tips $0.');
   await expect(menuStatus(page)).toContainText('Trips 0');
   await expect(menuStatus(page)).toContainText('Crashes 0');
   await expect(menu(page).getByRole('button', { name: 'Start next day' })).toBeFocused();
@@ -516,6 +632,18 @@ test('moves and selects a ride from a controller', async ({ page }) => {
   }).toBe('hotel');
   await pad([]);
   await expect(menu(page)).toBeHidden();
+
+  const { tick, state } = await snapshot(page);
+  Object.assign(state.run.van, PICKUP, { speed: 0 });
+  await page.evaluate(({ tick, state }) => window.__gm?.restore({ saveSchemaVersion: 1, data: state }, tick), { tick, state });
+  await advance(page, 17);
+  await expect(page.locator('#luggage-status')).toContainText('Get out');
+  await pad([2]);
+  await expect.poll(async () => {
+    await advance(page, 34);
+    return (await snapshot(page)).state.run.loading?.walker;
+  }).toBeTruthy();
+  await pad([]);
 
   await pad([9]);
   await expect.poll(async () => {

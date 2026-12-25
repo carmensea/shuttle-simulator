@@ -4,6 +4,7 @@ import {
   AIRPORT, HOTEL, PICKUP, ROAD_HALF, START, carRadius, clamp, distance, hitsCity, inZone,
   lanePose, lanes, vanRadius, type Lane, type Point,
 } from './city.js';
+import { bagPosition, canHandleLuggage, createLoadingStop, headingTo, PARKED_X, seatPosition, walk, type LoadingStop } from './luggage.js';
 import { lightAt, signalPosition, signals, trafficStops } from './signals.js';
 import { AIRPORT_QUOTA, DEFAULT_DESIGN, WEEK_BONUS, WEEK_DAYS, type Tuning } from './tuning.js';
 
@@ -19,6 +20,9 @@ export interface DriveInput {
   down: boolean;
   gas: boolean;
   brake: boolean;
+  action?: boolean;
+  stride?: number;
+  easierLuggage?: boolean;
 }
 
 export interface Van extends Point {
@@ -62,7 +66,11 @@ export interface RunState {
   repairTotal: number;
   ticketTotal: number;
   lastCharge: { kind: 'repair' | 'ticket'; cost: number; tick: number } | null;
-  phase: 'requests' | 'pickup' | 'dropoff' | 'freeDrive' | 'complete';
+  loading: LoadingStop | null;
+  tips: number;
+  priorTips: number;
+  lastTip: { amount: number; tick: number } | null;
+  phase: 'requests' | 'pickup' | 'loading' | 'dropoff' | 'freeDrive' | 'complete';
   durationTicks: number;
   requests: RideRequest[];
   active: RideRequest | null;
@@ -92,16 +100,19 @@ export function isDriving(run: RunState) {
   return run.phase !== 'requests' && run.phase !== 'complete';
 }
 
+const seedForDay = (seed: number, week: number, day: number) =>
+  seed ^ Math.imul((week - 1) * WEEK_DAYS + day - 1, 0x9e3779b9);
+
 export function createRun(
   seed: number,
   tuning = DEFAULT_DESIGN.globals,
   day = 1,
   { week = 1, priorAirportPeople = 0, openingMoney = 0, carriedShortfall = 0,
-    priorUnpaidCharges = 0, priorRepairTotal = 0 }: Partial<
-    Pick<RunState, 'week' | 'priorAirportPeople' | 'openingMoney' | 'carriedShortfall' | 'priorUnpaidCharges' | 'priorRepairTotal'>
+    priorUnpaidCharges = 0, priorRepairTotal = 0, priorTips = 0 }: Partial<
+    Pick<RunState, 'week' | 'priorAirportPeople' | 'openingMoney' | 'carriedShortfall' | 'priorUnpaidCharges' | 'priorRepairTotal' | 'priorTips'>
   > = {},
 ): RunState {
-  const daySeed = seed ^ Math.imul((week - 1) * WEEK_DAYS + day - 1, 0x9e3779b9);
+  const daySeed = seedForDay(seed, week, day);
   const requestRng = new SeededRng(daySeed ^ 0x48ebd341);
   const requests = Array.from({ length: tuning['day.requests'] }, (_, slot): RideRequest => {
     // Keep one hotel in the second slot and guarantee the configured airport supply.
@@ -125,6 +136,7 @@ export function createRun(
   return {
     seed, day, week, priorAirportPeople, openingMoney, carriedShortfall, settlement: null,
     priorUnpaidCharges, priorRepairTotal, cashSpent: 0, repairTotal: 0, ticketTotal: 0, lastCharge: null,
+    loading: null, tips: 0, priorTips, lastTip: null,
     phase: 'requests', durationTicks: Math.round(tuning['day.seconds'] / FIXED_DT),
     requests, active: null, airportPeople: 0, hotelMoney: 0, trips: 0, result: '',
     elapsedTicks: 0, crashes: 0, lastCrashTick: null, crashContact: false,
@@ -156,7 +168,7 @@ export function runEnded(run: RunState) {
 }
 
 export function balance(run: RunState) {
-  return run.settlement?.cashLeft ?? (run.openingMoney + run.hotelMoney - run.cashSpent);
+  return run.settlement?.cashLeft ?? (run.openingMoney + run.hotelMoney + run.tips - run.cashSpent);
 }
 
 function unpaidCharges(run: RunState) {
@@ -187,6 +199,7 @@ export function advanceDay(run: RunState, tuning: Tuning) {
     ? createRun(run.seed, tuning, 1, { week: run.week + 1, openingMoney, carriedShortfall: run.settlement?.owed ?? 0 })
     : createRun(run.seed, tuning, run.day + 1, {
       week: run.week, priorAirportPeople: weeklyPassengers(run), openingMoney, carriedShortfall: run.carriedShortfall,
+      priorTips: run.priorTips + run.tips,
       priorUnpaidCharges: unpaidCharges(run), priorRepairTotal: run.priorRepairTotal + run.repairTotal,
     });
 }
@@ -313,12 +326,17 @@ export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): voi
   state.elapsedTicks++;
   if (state.elapsedTicks >= state.durationTicks) {
     state.active = null;
+    state.loading = null;
     state.phase = 'complete';
     state.result = 'The shift ended at 5:00 PM.';
     settleWeek(state, tuning);
     return;
   }
   advanceTraffic(state, tuning);
+  if (state.loading) {
+    handleLoading(state, state.loading, input);
+    return;
+  }
   drive(state, input, tuning);
 
   const { van, active } = state;
@@ -327,7 +345,8 @@ export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): voi
   if (Math.abs(van.speed) > STOP_SPEED || !inZone(van, zone)) return;
   van.speed = 0;
   if (state.phase === 'pickup') {
-    state.phase = 'dropoff';
+    state.loading = createLoadingStop(seedForDay(state.seed, state.week, state.day), active.slot);
+    state.phase = 'loading';
     return;
   }
 
@@ -338,6 +357,36 @@ export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): voi
     ? `${active.passengers} taken to the airport.` : `Hotel drop-off earned $${active.pay}.`;
   state.active = null;
   state.phase = state.requests.length ? 'requests' : 'freeDrive';
+}
+
+function handleLoading(state: RunState, stop: LoadingStop, input: DriveInput) {
+  const { van } = state;
+  if (stop.walker) {
+    walk(stop.walker, van, input.steer, input.stride ?? (Number(input.up) - Number(input.down)));
+  }
+  if (!input.action || !canHandleLuggage(stop, van, input.easierLuggage ?? false)) return;
+  if (!stop.walker) {
+    // Finish parking straight at the kerb so either approach to the bay gives a safe exit.
+    Object.assign(van, { x: PARKED_X, yaw: 0, steering: 0 });
+    const seat = seatPosition(van);
+    stop.walker = { ...seat, yaw: headingTo(seat, bagPosition(van, 0)) };
+    stop.doorTick = state.elapsedTicks;
+  } else if (stop.carrying) {
+    stop.carrying = false;
+    stop.loaded++;
+    if (stop.loaded === stop.bags.length) {
+      stop.doorTick = state.elapsedTicks;
+      if (stop.tip) {
+        state.tips += stop.tip;
+        state.lastTip = { amount: stop.tip, tick: state.elapsedTicks };
+      }
+    }
+  } else if (stop.loaded < stop.bags.length) {
+    stop.carrying = true;
+  } else {
+    state.loading = null;
+    state.phase = 'dropoff';
+  }
 }
 
 export function onBoard(run: RunState) {

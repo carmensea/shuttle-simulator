@@ -1,6 +1,8 @@
 import { FIXED_DT } from '@gm/sdk/core';
 import { createMenu } from '@gm/sdk/menu';
 
+import { distance } from './city.js';
+import { canHandleLuggage, headingTo, luggageTarget } from './luggage.js';
 import { rideActions } from './manifest.js';
 import { routeHint, type Route } from './navigation.js';
 import { createRouteMap } from './route-map.js';
@@ -9,13 +11,13 @@ import { amountOwed, balance, destinationName, isDriving, onBoard, runEnded, shi
 import { AIRPORT_QUOTA, WEEK_BONUS } from './tuning.js';
 
 type Marker = { x: number; y: number } | null;
-export type Command = 'help' | 'closeHelp' | 'pause' | 'restart' | 'nextDay' | 'restartRun' | 'confirmRestart' | 'cancelRestart' | typeof rideActions[number];
+export type Command = 'action' | 'toggleLuggageReach' | 'help' | 'closeHelp' | 'pause' | 'restart' | 'nextDay' | 'restartRun' | 'confirmRestart' | 'cancelRestart' | typeof rideActions[number];
 
 function summary(run: RunState) {
   return `Airport passengers ${run.airportPeople} · Hotel pay $${run.hotelMoney} · Trips ${run.trips} · Crashes ${run.crashes} · Repairs $${run.repairTotal}`;
 }
 
-export function createHud(command: (action: Command) => void, setMenuOpen: (open: boolean) => void) {
+export function createHud(command: (action: Command) => void, focusGame: () => void) {
   const abort = new AbortController();
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const pause = get<HTMLButtonElement>('pause');
@@ -25,7 +27,14 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
   const helpTopic = get('help-topic');
   const helpPages = [...helpContent.querySelectorAll<HTMLElement>('[data-help-page]')];
   const board = get('on-board');
-  const map = createRouteMap(get<HTMLCanvasElement>('route-map'));
+  const mapCanvas = get<HTMLCanvasElement>('route-map');
+  const map = createRouteMap(mapCanvas);
+  const luggageStatus = get('luggage-status');
+  const luggageControls = get('luggage-controls');
+  const luggageAction = get<HTMLButtonElement>('luggage-action');
+  const luggageReach = get<HTMLButtonElement>('luggage-reach');
+  const tipNotice = get('tip-notice');
+  const speedStat = get('speed-stat');
   const runActions = pause.parentElement!;
   const goal = get('goal');
   const hint = get('hint');
@@ -45,9 +54,14 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
   const dialog = get<HTMLDialogElement>('work-menu');
   const title = get('menu-title');
   const detail = get('menu-detail');
+  const tips = get('menu-tips');
   const choices = get('menu-choices');
   const rules = get('menu-rules');
 
+  luggageAction.addEventListener('click', () => {
+    if (luggageAction.getAttribute('aria-disabled') === 'false') command('action');
+  }, { signal: abort.signal });
+  luggageReach.addEventListener('click', () => command('toggleLuggageReach'), { signal: abort.signal });
   pause.addEventListener('click', () => command('pause'), { signal: abort.signal });
   help.addEventListener('click', () => command('help'), { signal: abort.signal });
   restart.addEventListener('click', () => command('restart'), { signal: abort.signal });
@@ -86,7 +100,7 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
     if (!open) {
       if (wasOpen) {
         dialog.close();
-        setMenuOpen(false);
+        focusGame();
         if (returningFromHelp) help.focus();
       }
       return true;
@@ -102,6 +116,8 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
       return button;
     };
     choices.replaceChildren();
+    tips.hidden = nextScreen !== 'complete';
+    set(tips, tips.hidden ? '' : `Day tips $${run.tips}.${weekOutcome(run) ? ` Week tips $${run.priorTips + run.tips}.` : ''}`);
     helpContent.hidden = !helpOpen;
     const showRules = nextScreen === 'requests' && !run.elapsedTicks && run.day === 1;
     set(rules, showRules
@@ -162,7 +178,7 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
       set(title, `Day ${run.day} ride requests`);
       const instructions = run.trips
         ? `${run.result} Choose your next ride.`
-        : 'Stop in the marked pick-up bay, then drive to the destination.';
+        : 'Stop in the marked pick-up bay and load the luggage.';
       set(detail, `${clock} · ${instructions}`);
       for (const ride of run.requests) {
         const people = `${ride.passengers} ${ride.passengers === 1 ? 'passenger' : 'passengers'}`;
@@ -177,7 +193,6 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
     dialog.scrollTop = 0;
     if (!wasOpen) {
       dialog.showModal();
-      setMenuOpen(true);
     }
     menu = createMenu({
       root: dialog,
@@ -200,12 +215,31 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
   }
 
   return {
-    update(run: RunState, paused: boolean, confirmingRestart: boolean, helpOpen: boolean, route: Route, labels: Record<'pickup' | 'airport' | 'hotel', Marker>) {
-      const stage = run.phase === 'dropoff' && run.active
+    update(run: RunState, paused: boolean, confirmingRestart: boolean, helpOpen: boolean, easierLuggage: boolean, route: Route, labels: Record<'pickup' | 'airport' | 'hotel', Marker>) {
+      const stop = run.loading;
+      const walker = stop?.walker;
+      const stage = stop ? walker ? 'Load luggage' : 'Stopped at pick-up' : run.phase === 'dropoff' && run.active
         ? `Drive to ${destinationName(run.active.destination)}`
         : run.phase === 'freeDrive' ? 'All rides complete' : 'Stop at pick-up';
       set(goal, `Day ${run.day} · ${stage}`);
-      set(hint, run.phase === 'freeDrive' ? 'Drive until the shift ends at 5:00 PM.' : routeHint(route));
+      const target = stop && luggageTarget(stop, run.van);
+      const ready = !!stop && canHandleLuggage(stop, run.van, easierLuggage);
+      let guidance = ready ? 'Press Action.' : '';
+      if (target && walker && !ready) {
+        const angle = headingTo(walker, target.point) - walker.yaw;
+        const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
+        const metres = Math.ceil(distance(walker, target.point));
+        guidance = Math.abs(turn) < 0.44 ? `Walk forward · ${metres} m`
+          : `Turn ${turn > 0 ? 'right' : 'left'} · ${metres} m`;
+      }
+      set(hint, stop ? guidance : run.phase === 'freeDrive' ? 'Drive until the shift ends at 5:00 PM.' : routeHint(route));
+      const luggageText = stop && target ? `Bags loaded ${stop.loaded} of ${stop.bags.length} · ${target.label}` : '';
+      set(luggageStatus, luggageText);
+      luggageAction.setAttribute('aria-disabled', String(!ready));
+      luggageReach.setAttribute('aria-pressed', String(easierLuggage));
+      speedStat.hidden = !!stop;
+      mapCanvas.hidden = !!stop;
+      restart.hidden = !!walker;
       set(board, `On board ${onBoard(run)}`);
       set(time, shiftTime(run));
       set(crashes, String(run.crashes));
@@ -225,9 +259,12 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
       const menuOpen = helpOpen || confirmingRestart || paused || !driving;
       pause.disabled = menuOpen;
       help.disabled = menuOpen;
-      if (!menuOpen) map(run.van, route);
+      luggageControls.hidden = menuOpen || !stop;
+      const tip = run.lastTip;
+      set(tipNotice, !menuOpen && tip && (run.elapsedTicks - tip.tick) * FIXED_DT < 4 ? `Group tipped $${tip.amount}.` : '');
+      if (!menuOpen && !stop) map(run.van, route);
       restart.disabled = menuOpen;
-      const ahead = menuOpen ? undefined : lightAhead(run.van, run.elapsedTicks);
+      const ahead = menuOpen || stop ? undefined : lightAhead(run.van, run.elapsedTicks);
       set(light, ahead ? `Light ahead: ${ahead.light}` : '');
       const charge = run.lastCharge;
       impact.hidden = menuOpen || !charge || (run.elapsedTicks - charge.tick) * FIXED_DT > 2.5;
@@ -240,7 +277,7 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
       else runActions.removeAttribute('aria-hidden');
       if (showScreen(run, paused, confirmingRestart, helpOpen)) {
         const rulesAnnouncement = rules.hidden ? '' : ` ${rules.textContent}`;
-        const announcement = dialog.open ? `${title.textContent}. ${detail.textContent} ${status}${rulesAnnouncement}` : stage;
+        const announcement = dialog.open ? `${title.textContent}. ${detail.textContent} ${tips.textContent} ${status}${rulesAnnouncement}` : stage;
         set(dialog.open ? get('menu-status') : live, announcement);
       }
       for (const [name, marker] of Object.entries(labels)) {

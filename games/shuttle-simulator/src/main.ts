@@ -53,7 +53,8 @@ async function start() {
         },
       });
       runtime.addCleanup(() => renderer.dispose());
-      const view = createScene();
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const view = createScene(() => reducedMotion.matches);
       runtime.addCleanup(() => view.dispose());
       const input = runtime.attachInput({
         canvas,
@@ -78,11 +79,9 @@ async function start() {
       const pollGamepad = createGamepadPoller(sendControlFrame);
       const hud = createHud((action) => {
         runtime.inject(frame('pointer', { [action]: true }));
-      }, (open) => {
-        runtime.host.controls?.set({ layout: open ? 'menu' : 'gameplay' });
-        touch?.setEnabled(!open);
-        if (!open) input.focus();
-      });
+        if (action === 'action') input.focus();
+      }, () => input.focus());
+      let touchLayout = '';
       runtime.addCleanup(() => hud.dispose());
 
       const resize = (width: number, height: number, dpr: number) => {
@@ -105,17 +104,30 @@ async function start() {
 
       runtime.onStep((_dt, frames) => {
         const { run } = game.state();
-        const { phase, trips, lastCharge } = run;
+        const { phase, trips, lastCharge, loading } = run;
+        const { carrying, loaded, walker } = loading ?? {};
+        const easierLuggage = game.state().easierLuggage;
         game.step(frames.find(({ playerIndex }) => playerIndex === runtime.localPlayerIndex));
         const next = game.state().run;
-        if (next !== run || next.trips !== trips || next.lastCharge !== lastCharge || (phase !== 'complete' && next.phase === 'complete')) {
+        const luggageChanged = next.loading !== loading || carrying !== next.loading?.carrying
+          || loaded !== next.loading?.loaded || walker !== next.loading?.walker;
+        const shiftEnded = phase !== 'complete' && next.phase === 'complete';
+        if (next !== run || next.trips !== trips || next.lastCharge !== lastCharge || shiftEnded
+          || luggageChanged || easierLuggage !== game.state().easierLuggage) {
           runtime.host.events.emit('checkpoint', { week: next.week, day: next.day });
         }
       });
       runtime.onFrame(() => {
-        const { run, paused, confirmingRestart, helpOpen = false } = game.state();
+        const { run, paused, confirmingRestart, helpOpen = false, easierLuggage = false } = game.state();
+        const layout = paused || confirmingRestart || helpOpen || run.phase === 'requests' || run.phase === 'complete'
+          ? 'menu' : run.loading ? 'loading' : 'gameplay';
+        if (layout !== touchLayout) {
+          touchLayout = layout;
+          runtime.host.controls?.set({ layout });
+          touch?.setLayout(layout);
+        }
         const route = currentRoute(run);
-        hud.update(run, paused, confirmingRestart, helpOpen, route, view.sync(run, game.tuning(), route));
+        hud.update(run, paused, confirmingRestart, helpOpen, easierLuggage, route, view.sync(run, game.tuning(), route));
         renderer.renderer.render(view.scene, view.camera);
         pollGamepad();
       });
@@ -129,8 +141,7 @@ async function start() {
       if (__SHUTTLE_ART__) {
         void import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => {
           const loader = new GLTFLoader();
-          const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-          return view.loadArt((path) => loader.loadAsync(`${import.meta.env.BASE_URL}assets/${path}`), () => reducedMotion.matches);
+          return view.loadArt((path) => loader.loadAsync(`${import.meta.env.BASE_URL}assets/${path}`));
         }).then((models) => {
           document.documentElement.dataset.artModels = String(models.filter(Boolean).length);
         }).catch(() => {

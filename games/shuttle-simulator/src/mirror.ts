@@ -56,7 +56,8 @@ export function createMirror(camera: PerspectiveCamera, geometry: BoxGeometry) {
       mirror.position.set((x * 2 / width - 1) * halfHeight * camera.aspect, (1 - y * 2) * halfHeight, -depth);
       mirror.scale.setScalar(scale);
     },
-    sync(count: number) {
+    sync(count: number, visible: boolean) {
+      mirror.visible = visible;
       riders.count = count * 2;
     },
     dispose() {

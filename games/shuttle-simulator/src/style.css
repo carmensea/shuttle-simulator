@@ -194,3 +194,16 @@ main:has(#work-menu[open]) :is(#hud, #route-map) { visibility: hidden; }
   #work-menu { width: min(36rem, calc(100% - 1.5rem)); }
   #menu-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+#luggage-status { font-weight: 700; }
+#tip-notice { color: #ffd577; }
+#luggage-status:empty, #tip-notice:empty { position: absolute; }
+#luggage-controls {
+  position: fixed;
+  z-index: 3;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  right: max(1rem, env(safe-area-inset-right));
+}
+#luggage-action { min-height: 48px; }
+#luggage-action[aria-disabled='true'] { background: #242e36; color: #c4cfd6; cursor: default; }
+#luggage-reach[aria-pressed='true'] { border-color: #ffd577; }

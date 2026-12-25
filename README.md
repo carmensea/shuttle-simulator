@@ -4,7 +4,7 @@ Shuttle Simulator is a 3D airport shuttle game about meeting a weekly passenger
 quota while managing customers, fatigue, fuel, and money. In the current build,
 drive five 9 AM to 5 PM shifts through the city and out to the airport terminal from the shuttle’s
 left-hand driver’s seat. The in-game clock advances in quarter-hour steps.
-At the default pace, a shift is about eight minutes of play. Deliver 200 passengers to the airport in a week to
+At the proposed default pace, a shift is 8 minutes 20 seconds of play. Deliver 200 passengers to the airport in a week to
 earn one $500 payment. Hotel drop-offs pay $15 per passenger. A $450 living
 bill comes out of your cash at the end of each week, after quota pay. Any
 unpaid amount carries over and must be paid with the next bill. Missing the
@@ -17,6 +17,12 @@ $20 per counted crash for repairs. Unpaid charges join the weekly bill.
 The HUD and rear-view mirror show how many people are on board. Follow the painted
 chevrons, north-up map or HUD directions to the next stop. The airport
 access road leads from the city loop to the terminal and back.
+
+At every pick-up, stop in the bay and use **Action** to get out. Walk along the
+kerb, carry each bag to the rear luggage door, then get back in. Use E, the
+controller’s west button, or tap **Action**. **Easy luggage reach** in Help
+extends the interaction range. The shift clock keeps running while you load,
+and groups sometimes tip $1–$5. Day and week summaries show tips.
 
 Play with arrows or WASD, Shift for Gas and Space to brake. On a standard
 controller, use the D-pad or left stick to drive, the south button or right

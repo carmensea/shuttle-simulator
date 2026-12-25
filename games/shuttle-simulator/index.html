@@ -8,10 +8,12 @@
   </head>
   <body>
     <main>
-      <canvas id="game" data-gm-play-area tabindex="0" aria-label="Shuttle driving area" aria-describedby="hint"></canvas>
+      <canvas id="game" data-gm-play-area tabindex="0" aria-label="Shuttle play area" aria-describedby="hint"></canvas>
       <section id="hud" aria-label="Shuttle progress">
         <h1 id="goal">Starting shuttle simulator…</h1>
         <p id="hint"></p>
+        <p id="luggage-status" role="status" aria-atomic="true"></p>
+        <p id="tip-notice" role="status" aria-atomic="true"></p>
         <div class="hud-status">
           <p id="on-board" role="status" aria-atomic="true">On board 0</p>
           <p id="light-ahead" role="status" aria-atomic="true"></p>
@@ -20,7 +22,7 @@
           <dl class="stats">
             <div><dt>Time</dt><dd id="time" aria-live="off">9:00 AM</dd></div>
             <div><dt>Crashes</dt><dd id="crashes">0</dd></div>
-            <div><dt>Speed</dt><dd id="speed">0 km/h</dd></div>
+            <div id="speed-stat"><dt>Speed</dt><dd id="speed">0 km/h</dd></div>
             <div>
               <dt>Week <span id="week-number"></span><span class="sr-only"> airport passenger</span> quota</dt>
               <dd id="week-progress"></dd>
@@ -37,6 +39,12 @@
         </div>
       </section>
 
+      <div id="luggage-controls" class="run-actions" hidden>
+        <button id="luggage-action" type="button" aria-keyshortcuts="E" aria-describedby="luggage-status hint">
+          Action <span aria-hidden="true">· E / X or □</span>
+        </button>
+      </div>
+
       <canvas id="route-map" width="224" height="256" role="img" aria-label="Route map" aria-describedby="hint">
         The route directions are given in the shuttle progress panel.
       </canvas>
@@ -48,15 +56,22 @@
 
       <span id="hotel-label" class="badge marker" hidden aria-hidden="true">Hotel</span>
 
-      <dialog id="work-menu" aria-labelledby="menu-title" aria-describedby="menu-detail menu-progress menu-rules">
+      <dialog id="work-menu" aria-labelledby="menu-title" aria-describedby="menu-detail menu-tips menu-progress menu-rules">
         <h1 id="menu-title"></h1>
         <p id="menu-detail"></p>
+        <p id="menu-tips" hidden></p>
         <p id="menu-progress"></p>
         <section id="controls-help" hidden aria-label="Driving and trip instructions">
           <h2 id="help-topic" aria-live="polite"></h2>
           <div data-help-page="Trips and directions">
             <p>Choose a ride and follow the painted chevrons or the directions in the HUD. On larger screens, the north-up map shows your shuttle as a triangle and the destination as a diamond.</p>
-            <p>Stop over the bay stripes to pick up and drop off. Check the On board count and the mirror. At the terminal, follow the return lane to the city loop.</p>
+            <p>Stop over the bay stripes to pick up or drop off. Load the bags before driving away from pick-up. Check the On board count and the mirror. At the terminal, follow the return lane to the city loop.</p>
+          </div>
+          <div data-help-page="Loading luggage" hidden>
+            <p>Stop at pick-up and press Action to get out. Walk forward or back with Up/Down, W/S, or the joystick. Turn with Left/Right, A/D, or by moving the joystick sideways.</p>
+            <p>Follow the diamond to the next bag. Press Action near it, carry it to the luggage door at the rear, and press Action again. After the last bag, return to the marked door and press Action to get back in.</p>
+            <p>Use E, the controller’s west button (X or □), or tap Action. Easy reach extends the interaction range. You can face any direction and act any time within reach.</p>
+            <div class="run-actions"><button id="luggage-reach" type="button" aria-pressed="false">Easy luggage reach</button></div>
           </div>
           <div data-help-page="Keyboard and controller" hidden>
             <p><strong>Keyboard.</strong> Up or W cruises, Down or S slows and reverses, and Left/Right or A/D steer. Shift is Gas, Space is Brake, P pauses, and R restarts the day.</p>
@@ -67,8 +82,8 @@
             <p>In menus, tap a button, use Tab or arrow keys and Enter, or use the controller D-pad or left stick and south button.</p>
           </div>
           <div data-help-page="The shift and quota" hidden>
-            <p>The shift runs from 9 AM to 5 PM and stops in menus. Deliver 200 passengers to the airport in five days to earn $500. Missing the quota ends the run.</p>
-            <p>Hotel drop-offs pay $15 per passenger. Restart day keeps earlier days.</p>
+            <p>The shift runs while you load bags and stops in menus. Deliver 200 passengers to the airport in five days to earn $500. Missing the quota ends the run.</p>
+            <p>Hotel drop-offs pay $15 per passenger. Groups sometimes tip $1–$5 after loading. Restart day resets the current day’s luggage, tips and rides, and keeps earlier days.</p>
           </div>
           <div data-help-page="Traffic and charges" hidden>
             <p>Brake before the white line at a red light. The top lamp is red, the middle lamp is amber, and the bottom lamp is green.</p>

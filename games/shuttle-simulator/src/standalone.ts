@@ -104,6 +104,7 @@ export function createGamepadPoller(send: Send) {
       right: pressed(15),
       gas: pressed(0) || pressed(7),
       brake: pressed(6) || pressed(1),
+      action: pressed(2),
       pause: pressed(9),
     }, !pad);
   };

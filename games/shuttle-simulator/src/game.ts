@@ -11,6 +11,8 @@ interface GameSave {
   confirmingRestart: boolean;
   pauseHeld: boolean;
   restartHeld: boolean;
+  actionHeld?: boolean;
+  easierLuggage?: boolean;
 }
 
 function newSave(seed: number, design = DEFAULT_DESIGN): GameSave {
@@ -22,7 +24,10 @@ export function createGame() {
   let design = DEFAULT_DESIGN;
 
   function restore(data: GameSave) {
-    state = data.run.week === undefined ? newSave(data.run.seed, design) : structuredClone(data);
+    state = structuredClone(data);
+    if (state.run.week === undefined) {
+      state.run = { ...createRun(state.run.seed, design.globals, state.run.day), ...state.run, week: 1 };
+    }
     state.run.carriedShortfall ??= 0;
     state.run.settlement ??= null;
     state.run.priorUnpaidCharges ??= 0;
@@ -31,6 +36,10 @@ export function createGame() {
     state.run.repairTotal ??= 0;
     state.run.ticketTotal ??= 0;
     state.run.lastCharge ??= null;
+    state.run.loading ??= null;
+    state.run.tips ??= 0;
+    state.run.priorTips ??= 0;
+    state.run.lastTip ??= null;
     settleWeek(state.run, design.globals);
   }
 
@@ -72,12 +81,15 @@ export function createGame() {
     state: () => state,
     tuning: () => design.globals,
     step(frame?: ActionFrame) {
-      const { direction, up, down, left, right, gas, brake, pause, restart } = frame?.actions ?? {};
+      const { direction, up, down, left, right, gas, brake, pause, restart, action } = frame?.actions ?? {};
       const restartPressed = restart === true && !state.restartHeld;
       const pausePressed = pause === true && !state.pauseHeld;
+      const actionPressed = action === true && !state.actionHeld;
+      state.actionHeld = action === true;
       state.restartHeld = restart === true;
       state.pauseHeld = pause === true;
       if (state.helpOpen) {
+        if (frame?.actions.toggleLuggageReach === true) state.easierLuggage = !state.easierLuggage;
         if (pausePressed || frame?.actions.closeHelp === true) state.helpOpen = false;
         return;
       }
@@ -86,8 +98,11 @@ export function createGame() {
         return;
       }
       if (state.confirmingRestart) {
-        if (frame?.actions.confirmRestart === true) state = newSave(state.run.seed, design);
-        else if (frame?.actions.cancelRestart === true) state.confirmingRestart = false;
+        if (frame?.actions.confirmRestart === true) {
+          state = { ...newSave(state.run.seed, design), easierLuggage: state.easierLuggage ?? false };
+        } else if (frame?.actions.cancelRestart === true) {
+          state.confirmingRestart = false;
+        }
         return;
       }
       if (frame?.actions.restartRun === true) {
@@ -125,6 +140,11 @@ export function createGame() {
         down: down === true || y > (touch ? 0.30 : 0.14),
         gas: gas === true,
         brake: brake === true,
+        action: actionPressed,
+        easierLuggage: state.easierLuggage ?? false,
+        stride: up === true || down === true
+          ? Number(up === true) - Number(down === true)
+          : Math.abs(y) > 0.14 ? -y : 0,
       }, design.globals);
     },
   };
