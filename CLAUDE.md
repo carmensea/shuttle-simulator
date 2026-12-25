@@ -1,6 +1,6 @@
 # Shuttle Simulator
 
-Read PLAN.md first. It is a draft until the owner says it is approved; do not build before that.
+Read PLAN.md first. The owner approved it on 2026-12-24.
 
 - Engine: Three.js through Open Game Maker's SDK (github.com/aiur-team/open-game-maker, `templates/game-3d`). Read its `AGENTS.md`, `skills/gm-core` and `skills/gm-new-game` as reference.
 - Follow the owner's global CLAUDE.md for who plans, builds and reviews. Commit locally. Creating a GitHub repo, pushing, publishing and spending need the owner's OK.

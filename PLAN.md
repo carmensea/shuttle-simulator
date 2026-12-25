@@ -1,6 +1,6 @@
 # Shuttle Simulator: plan v1
 
-Status: draft, waiting for the owner. Source: the owner's handwritten notes dated 11/11/26 (page 1 and "Level 1", page 3 of 4).
+Status: approved by the owner, 2026-12-24. Source: the owner's handwritten notes dated 11/11/26 (page 1 and "Level 1", page 3 of 4).
 **Owner's** = from the notes. **Proposed** = our suggestion, open to change. All numbers are first guesses to tune by playing.
 
 ## The game in one line
@@ -93,9 +93,9 @@ Every pack's licence file is read before use. Pack files are never committed.
 
 Multiplayer, more cities, van upgrades, voice acting, a story campaign.
 
-## Questions for the owner
+## Owner's answers (2026-12-24)
 
-1. Why does a returning hotel guest start angrier? Default: they remember how you treated them. A bad ride starts them higher on anger, a good ride lower.
-2. What does the pink highlight on "flirting clients" mean? Default: undecided, so it is built last.
-3. Who is the companion: a pet, a partner, or the player's choice? Default: a pet.
-4. Notes pages 2 and 4 were not shared. Is there more?
+- **Returning guests (owner's):** they remember your last ride. *Proposed:* a bad ride starts them higher on anger, a good ride lower.
+- **Pink highlight on "flirting clients":** left undecided, so that obstacle is built last.
+- **Companion:** a pet.
+- **Notes pages 2 and 4:** plan only from the pages shared.
