@@ -31,11 +31,11 @@ You drive an airport shuttle. Get enough people to the airport each week to meet
 | 3 | Flirting clients, more likely when you are extra strong | A chatty delay; a quick, polite Charisma reply ends it. Highlighted pink in the notes: ask why |
 | 4 | A client drops a bag and everything goes everywhere | Pick up the scattered items against the clock |
 | 5 | A client has a health issue; wait for the EMT | The van is held until the EMT arrives; keep the others calm |
-| 6 | Your companion gets sick; the deductible is $2,500 | A money shock between days: pay now or in instalments |
+| 6 | Your companion gets sick (moved to Level 2 by the owner, 2026-12-25) | Level 2: a money surprise; amount still to be agreed |
 | 7 | You can get sick | Slower and weaker for a day; more likely with little sleep and trash lunches |
 | 8 | Lunch: nutritious $$$ or trash $ | Sets your energy for the afternoon |
 
-At most one big event (5, 6 or 7) per day, so a week is never lost to bad luck alone.
+At most one big event (5 or 7 in Level 1) per day, so a week is never lost to bad luck alone.
 
 ## How a day plays (proposed)
 
@@ -98,7 +98,7 @@ Every pack's licence file is read before use. Pack files are never committed.
 2. **Grey-box drive:** plain boxes. Pick up one person, dodge traffic, reach the airport. **Owner approved moving on with the grey boxes.** “We will iterate on the driving.”
 3. **One full day:** build Trips first, then bags, seating, anger, full-red cooldown and gas in later pieces.
 4. **One full week:** quota, money, sleep, lunch, oil, skills, returning guests, saves.
-5. **Level 1 obstacles:** all eight, plus the balance script.
+5. **Level 1 obstacles:** the seven that remain in Level 1, plus the balance script.
 6. **Look and sound:** real models, HUD, music, phone speed, accessibility checks.
 7. **Private preview** through Open Game Maker's own checks. Publishing is a separate approval.
 
