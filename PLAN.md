@@ -11,6 +11,7 @@ You drive an airport shuttle. Get enough people to the airport each week to meet
 
 - You work for a shuttle company with a weekly quota of people transported.
 - Only airport drop-offs count. Hotel drop-offs do not count.
+- Airport drop-offs make up the quota, and the quota pays money, much more than individual hotel drop-offs (owner, 2026-12-25).
 - Someone you take to a hotel may need the airport the next day, and can then start higher on the anger stat.
 - Skills:
   - Strength: lift bags. Too weak and you drop them.
