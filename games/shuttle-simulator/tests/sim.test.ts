@@ -3,8 +3,9 @@ import type { ActionFrame, HostApi } from '@ogm/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone, lanePose, vanRadius, type Point } from '../src/city.js';
+import { lightAhead, lightAt, signals, trafficStops } from '../src/signals.js';
 import { createGame } from '../src/game.js';
-import { acceptRequest, advanceDay, balance, createRun, routeHint, runEnded, shiftTime, stepRun, trafficPoses, weeklyPassengers, weekOutcome, type DriveInput, type RunState } from '../src/sim.js';
+import { acceptRequest, advanceDay, amountOwed, balance, createRun, restartDay, routeHint, runEnded, shiftTime, stepRun, trafficPoses, weeklyPassengers, weekOutcome, type DriveInput, type RunState } from '../src/sim.js';
 import { AIRPORT_QUOTA, DEFAULT_DESIGN, levelDesignSchema, WEEK_BONUS, WEEK_DAYS } from '../src/tuning.js';
 
 const tuning = DEFAULT_DESIGN.globals;
@@ -73,7 +74,11 @@ function driveRide(state: RunState, slot: number, knobs = tuning) {
       const lateral = dx * Math.cos(van.yaw) + dz * Math.sin(van.yaw);
       return forward > 0 && Math.abs(lateral) < 3.3 ? Math.min(gap, forward) : gap;
     }, Infinity);
-    const speed = Math.min(pace, Math.max(0, (gapAhead - 3) * 2));
+    const signal = lightAhead(van, state.elapsedTicks + 1);
+    const stoppingSpeed = signal && (signal.light === 'red' ||
+      (signal.light === 'amber' && signal.distance > van.speed ** 2 / (2 * knobs['van.braking']) + 1.5))
+      ? Math.sqrt(2 * 7 * Math.max(0, signal.distance - 1)) : Infinity;
+    const speed = Math.min(pace, stoppingSpeed, Math.max(0, (gapAhead - 3.4) * 2));
     stepRun(state, {
       ...coast,
       steer: turnToward(state, target),
@@ -230,6 +235,9 @@ describe('fixed-step shuttle run', () => {
     run.van.yaw = Math.PI / 2;
     hold(run, gas, 220);
     expect(run.crashes).toBe(1);
+    expect(run.lastCharge).toMatchObject({ kind: 'repair', cost: 20 });
+    expect(run.repairTotal).toBe(20);
+    expect(amountOwed(run)).toBe(20);
     expect(run.van.speed).toBe(0);
     expect(hitsCity(run.van)).toBe(false);
     const crashX = run.van.x;
@@ -240,6 +248,9 @@ describe('fixed-step shuttle run', () => {
     expect(run.van.x).toBeLessThan(crashX - 2);
     expect(run.crashContact).toBe(false);
     expect(run.crashes).toBe(1);
+    hold(run, gas, 220);
+    expect(run.crashes).toBe(2);
+    expect(run.repairTotal).toBe(40);
   });
 
   it('loses speed on contact with a moving car and can drive again', () => {
@@ -252,6 +263,7 @@ describe('fixed-step shuttle run', () => {
     hold(run, coast, 1, traffic);
     expect(run.crashes).toBe(1);
     expect(run.van.speed).toBeCloseTo(3.49, 2);
+    expect(run.repairTotal).toBe(20);
     hold(run, gas, 40, traffic);
     expect(run.van.speed).toBeGreaterThan(3.49);
     expect(run.crashes).toBe(1);
@@ -268,7 +280,7 @@ describe('fixed-step shuttle run', () => {
     }
     expect(run).toMatchObject({ phase: 'complete', crashes: 0, lastCrashTick: null, van: parked });
     const [nearest] = trafficPoses(run, tuning)
-      .filter((car) => car.x === START.x && car.z > START.z)
+      .filter((car) => Math.abs(car.x - START.x) < 0.1 && car.z > START.z)
       .sort((a, b) => a.z - b.z);
     expect(nearest?.z).toBeLessThan(START.z + carRadius + vanRadius + 0.8);
   });
@@ -470,20 +482,97 @@ function scriptedWeek(preferHotel: (run: RunState) => boolean, seed = 1) {
   let run = createRun(seed);
   let hotels = 0;
   let hotelPay = 0;
+  const trips: { from: string; to: string; seconds: number }[] = [];
   while (true) {
     while (run.phase === 'requests') {
       const destination = preferHotel(run) ? 'hotel' : 'airport';
       const ride = run.requests.find((request) => request.destination === destination) ?? run.requests[0]!;
       const previousTrips = run.trips;
+      const start = run.elapsedTicks;
+      const from = start === 0 ? 'start' : inZone(run.van, HOTEL) ? 'hotel' : 'airport';
       driveRide(run, ride.slot);
-      if (run.trips > previousTrips && ride.destination === 'hotel') hotels++;
+      expect(run.ticketTotal, JSON.stringify({ seed, day: run.day, slot: ride.slot, trips, charge: run.lastCharge })).toBe(0);
+      if (run.trips > previousTrips) {
+        if (ride.destination === 'hotel') hotels++;
+        trips.push({ from, to: ride.destination, seconds: Math.round((run.elapsedTicks - start) * FIXED_DT) });
+      }
     }
     if (run.phase === 'freeDrive') hold(run, coast, run.durationTicks - run.elapsedTicks, tuning);
     hotelPay += run.hotelMoney;
-    if (run.day === WEEK_DAYS) return { run, hotels, hotelPay };
+    if (run.day === WEEK_DAYS) return { run, hotels, hotelPay, trips };
     run = advanceDay(run, tuning);
   }
 }
+
+describe('signals and charges', () => {
+  const northbound = signals.find(({ corner, lane }) => corner === 1 && lane === 0)!;
+  const ticks = (seconds: number) => Math.round(seconds / FIXED_DT);
+  const phaseTime = (seconds: number) => ticks(seconds - northbound.corner * 6);
+
+  it('cycles on fixed ticks and exposes the facing signal before the braking distance', () => {
+    expect(lightAt(northbound, phaseTime(18) - 1)).toBe('green');
+    expect(lightAt(northbound, phaseTime(18))).toBe('amber');
+    expect(lightAt(northbound, phaseTime(20) - 1)).toBe('amber');
+    expect(lightAt(northbound, phaseTime(20))).toBe('red');
+    expect(lightAt(northbound, phaseTime(25))).toBe('green');
+    const pose = { x: LANE, z: northbound.line.z + 60, yaw: 0 };
+    expect(lightAhead(pose, phaseTime(21))).toEqual({ distance: 58, light: 'red' });
+    expect(lightAhead({ ...pose, yaw: Math.PI }, phaseTime(21))).toBeUndefined();
+  });
+
+  it.each(['green', 'amber', 'red'] as const)('charges once only when crossing on %s', (light) => {
+    const settings = { ...emptyRoad, 'money.ticket': 23 };
+    const run = createRun(1, settings, 1, { openingMoney: 10 });
+    acceptRequest(run, 0);
+    run.elapsedTicks = phaseTime({ green: 16, amber: 19, red: 21 }[light]);
+    Object.assign(run.van, { x: LANE, z: northbound.line.z + 2.05, speed: 8 });
+    hold(run, coast, 50, settings);
+    expect(run.ticketTotal).toBe(light === 'red' ? 23 : 0);
+    expect(run.crashes).toBe(0);
+    expect(balance(run)).toBe(light === 'red' ? 0 : 10);
+    expect(amountOwed(run)).toBe(light === 'red' ? 13 : 0);
+  });
+
+  it.each([0, 1] as const)('queues two cars at a red and releases them on green in lane %i', (lane) => {
+    const settings = { ...tuning, 'traffic.count': 2, 'traffic.variation': 0 };
+    const run = airportRun(1);
+    const stop = trafficStops[lane]!.find(({ signal }) => signal.corner === 1)!;
+    const direction = lane === 0 ? 1 : -1;
+    Object.assign(run.traffic[0]!, { lane, progress: stop.progress - direction * 3 });
+    Object.assign(run.traffic[1]!, { lane, progress: stop.progress - direction * 9 });
+    run.elapsedTicks = phaseTime(21);
+    hold(run, coast, ticks(2), settings);
+    expect(run.traffic[0]!.progress).toBeCloseTo(stop.progress);
+    const spacing = (run.traffic[0]!.progress - run.traffic[1]!.progress) * direction;
+    expect(spacing).toBeGreaterThanOrEqual(2 * carRadius);
+    expect(spacing).toBeLessThan(4);
+    hold(run, coast, ticks(3), settings);
+    expect((run.traffic[1]!.progress - stop.progress) * direction).toBeGreaterThan(0);
+    expect(run.crashes).toBe(0);
+  });
+
+  it('carries the unpaid part of repairs through the day, restart and weekly settlement', () => {
+    const settings = { ...emptyRoad, 'money.repair': 132 };
+    const run = createRun(1, settings, 4, { openingMoney: 12, priorAirportPeople: AIRPORT_QUOTA });
+    acceptRequest(run, 0);
+    run.van.yaw = -Math.PI / 2;
+    hold(run, gas, 250, settings);
+    expect(run.crashes).toBe(1);
+    expect(balance(run)).toBe(0);
+    expect(amountOwed(run)).toBe(120);
+    run.elapsedTicks = run.durationTicks - 1;
+    stepRun(run, coast, settings);
+    let next = advanceDay(run, settings);
+    next = restartDay(next, settings);
+    expect(next).toMatchObject({ day: WEEK_DAYS, repairTotal: 0, priorRepairTotal: 132 });
+    expect(amountOwed(next)).toBe(120);
+    acceptRequest(next, 0);
+    next.elapsedTicks = next.durationTicks - 1;
+    stepRun(next, coast, settings);
+    expect(next.settlement).toEqual({ bill: 450, owed: 70, cashLeft: 0 });
+    expect(advanceDay(next, settings)).toMatchObject({ week: 2, carriedShortfall: 70, priorRepairTotal: 0 });
+  });
+});
 
 describe('work week', () => {
   it.each([2, 3, 4, 5])('delivers 240 airport passengers on seed %i', (seed) => {
@@ -510,6 +599,14 @@ describe('work week', () => {
     expect(weekOutcome(mixed.run)).toBe('met');
     const hotelFirst = scriptedWeek(() => true);
     expect(hotelFirst.hotels).toBeGreaterThan(mixed.hotels);
+    const trips = [...scriptedWeek(() => false).trips, ...mixed.trips, ...hotelFirst.trips];
+    for (const [from, to, min, max] of [
+      ['start', 'airport', 75, 111], ['airport', 'airport', 81, 125],
+      ['start', 'hotel', 48, 68], ['airport', 'hotel', 64, 66], ['hotel', 'airport', 111, 159],
+    ] as const) {
+      const seconds = trips.filter((trip) => trip.from === from && trip.to === to).map((trip) => trip.seconds);
+      expect([Math.min(...seconds), Math.max(...seconds)]).toEqual([min, max]);
+    }
     expect(weeklyPassengers(hotelFirst.run)).toBe(192);
     expect(weekOutcome(hotelFirst.run)).toBe('missed');
     expect(hotelFirst.run.settlement).toEqual({

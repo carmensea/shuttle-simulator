@@ -106,6 +106,10 @@ describe('the build writes the files a published build needs', () => {
       'kenney-mini-characters/Textures/colormap.png',
       'kenney-mini-characters/character-female-b.glb',
       'kenney-mini-characters/character-male-c.glb',
+      'kenney-road-block-kit/License.txt',
+      'kenney-road-block-kit/Textures/colormap.png',
+      'kenney-road-block-kit/grass-road-corner.glb',
+      'kenney-road-block-kit/grass-road.glb',
       'shuttle-kit/License.txt',
       'shuttle-kit/minibus-blue.glb',
     ]);

@@ -1,12 +1,13 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { Box3, BoxGeometry, Frustum, Group, LoadingManager, Matrix4, Mesh, MeshStandardMaterial, Raycaster, Texture, Vector2, Vector3 } from 'three';
+import { Box3, BoxGeometry, Frustum, Group, InstancedMesh, LoadingManager, Matrix4, Mesh, MeshStandardMaterial, Raycaster, Texture, Vector2, Vector3 } from 'three';
 import { fileURLToPath } from 'node:url';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createScene } from '../src/scene.js';
 import { createArtScope } from '../src/scene-art.js';
-import { buildings } from '../src/city.js';
+import { buildings, EAST, LANE, NORTH, TILE_SIZE, roadTiles } from '../src/city.js';
+import { signals } from '../src/signals.js';
 import { acceptRequest, createRun } from '../src/sim.js';
 import { DEFAULT_DESIGN } from '../src/tuning.js';
 
@@ -36,6 +37,8 @@ describe('optional art lifetime', () => {
       const before = view.camera.position.clone();
       await view.loadArt(async () => { throw new Error('missing model'); });
       expect(view.camera.position).toEqual(before);
+      expect(view.scene.getObjectByName('fallback-roads')?.visible).toBe(true);
+      expect(view.scene.getObjectByName('road-tiles')?.visible).toBe(false);
       expect(view.camera.parent?.getObjectByName('driver-cockpit')?.visible).toBe(true);
     } finally {
       view.dispose();
@@ -96,7 +99,24 @@ describe.skipIf(!existsSync(new URL(minibusPath, publicArt)))('synced art', () =
         const file = readAsset(path);
         return loader.parseAsync(new Uint8Array(file).buffer, `/assets/${path.slice(0, path.lastIndexOf('/') + 1)}`);
       });
-      expect(installed).toEqual(Array(11).fill(true));
+      expect(installed).toEqual(Array(13).fill(true));
+      const tiles = view.scene.getObjectByName('road-tiles')!;
+      expect(tiles.visible).toBe(true);
+      expect(view.scene.getObjectByName('fallback-roads')?.visible).toBe(false);
+      view.scene.updateMatrixWorld(true);
+      const seamRay = new Raycaster(undefined, new Vector3(0, -1, 0));
+      for (const { x, z, yaw } of roadTiles['grass-road-corner']) {
+        for (const [alongX, alongZ] of [[1, 0], [0, 1]] as const) {
+          const axis = new Vector3(alongX, 0, alongZ).applyAxisAngle(new Vector3(0, 1, 0), yaw);
+          const across = new Vector3(axis.z, 0, -axis.x);
+          for (const metres of [TILE_SIZE / 2 - 0.001, TILE_SIZE / 2 + 0.001]) {
+            for (const [offset, height] of [[LANE, 0], [-LANE, 0], [9, 0.02], [-13, -1 / 30]] as const) {
+              seamRay.ray.origin.set(x, 1, z).addScaledVector(axis, metres).addScaledVector(across, offset);
+              expect(seamRay.intersectObject(tiles)[0]?.point.y).toBeCloseTo(height, 4);
+            }
+          }
+        }
+      }
       expect(view.scene.getObjectByName('windscreen')?.parent?.visible).toBe(false);
       expect(view.scene.getObjectByName('body')?.parent?.visible).toBe(false);
       expect(view.scene.getObjectByName('seat-driver')).toBeDefined();
@@ -126,12 +146,26 @@ describe.skipIf(!existsSync(new URL(minibusPath, publicArt)))('synced art', () =
       const raycaster = new Raycaster();
       let peakCalls = 0;
       let peakTriangles = 0;
+      function measure() {
+        frustum.setFromProjectionMatrix(new Matrix4().multiplyMatrices(view.camera.projectionMatrix, view.camera.matrixWorldInverse));
+        let calls = 0;
+        let triangles = 0;
+        view.scene.traverseVisible((object) => {
+          if (!(object instanceof Mesh) || !frustum.intersectsObject(object)) return;
+          calls += Array.isArray(object.material) ? object.geometry.groups.length : 1;
+          triangles += (object.geometry.index?.count ?? object.geometry.attributes.position.count) / 3 *
+            (object instanceof InstancedMesh ? object.count : 1);
+        });
+        peakCalls = Math.max(peakCalls, calls);
+        peakTriangles = Math.max(peakTriangles, triangles);
+      }
+
       for (const [width, height] of sizes) {
         view.resize(width, height);
         for (const [bay, x, z, yaw] of [
           ['pickup', 3.4, 90, 0],
           ['airport', 60, 106.6, -Math.PI / 2],
-          ['hotel', 206.6, -72, Math.PI],
+          ['hotel', EAST - 3.4, NORTH + 58, Math.PI],
         ] as const) {
           if (bay !== 'pickup') {
             run.phase = 'dropoff';
@@ -155,16 +189,31 @@ describe.skipIf(!existsSync(new URL(minibusPath, publicArt)))('synced art', () =
             }
           }
 
-          frustum.setFromProjectionMatrix(new Matrix4().multiplyMatrices(view.camera.projectionMatrix, view.camera.matrixWorldInverse));
-          let calls = 0;
-          let triangles = 0;
-          view.scene.traverseVisible((object) => {
-            if (!(object instanceof Mesh) || !frustum.intersectsObject(object)) return;
-            calls += Array.isArray(object.material) ? object.geometry.groups.length : 1;
-            triangles += (object.geometry.index?.count ?? object.geometry.attributes.position.count) / 3;
-          });
-          peakCalls = Math.max(peakCalls, calls);
-          peakTriangles = Math.max(peakTriangles, triangles);
+          measure();
+        }
+
+        run.phase = 'freeDrive';
+        for (const [index, { line, forward, yaw }] of signals.entries()) {
+          for (const distance of [30, 55]) {
+            Object.assign(run.van, {
+              x: line.x - distance * forward.x - forward.z * LANE,
+              z: line.z - distance * forward.z + forward.x * LANE,
+              yaw,
+            });
+            view.sync(run, tuning);
+            view.scene.updateMatrixWorld(true);
+            const head = view.scene.children.filter(({ name }) => name === 'traffic-signal')[index]!;
+            const cockpit: Mesh[] = [];
+            van.traverseVisible((object) => { if (object instanceof Mesh) cockpit.push(object); });
+            for (const lamp of head.children.slice(-3)) {
+              const projected = lamp.getWorldPosition(new Vector3()).project(view.camera);
+              expect(Math.abs(projected.x)).toBeLessThan(0.9);
+              expect(Math.abs(projected.y)).toBeLessThan(0.9);
+              raycaster.setFromCamera(new Vector2(projected.x, projected.y), view.camera);
+              expect(raycaster.intersectObjects(cockpit, false)).toHaveLength(0);
+            }
+            measure();
+          }
         }
       }
       expect(peakCalls).toBeLessThan(125);

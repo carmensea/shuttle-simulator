@@ -1,14 +1,15 @@
 import { FIXED_DT } from '@gm/sdk/core';
 import {
-  AmbientLight, AnimationMixer, BoxGeometry, DirectionalLight, Fog, Group, Mesh, MeshLambertMaterial,
+  AmbientLight, AnimationMixer, BoxGeometry, DirectionalLight, Fog, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   PerspectiveCamera, Scene, SkinnedMesh, Vector3, type Object3D,
 } from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 import {
-  AIRPORT, BOUNDS, EAST, HOTEL, NORTH, PICKUP, ROAD_HALF, SOUTH, buildings, clamp, roads, type Box,
+  AIRPORT, BOUNDS, EAST, HOTEL, NORTH, PICKUP, ROAD_HALF, SOUTH, buildings, centreLine, clamp, pathPose, roads, roadTiles, TILE_SIZE, type Box,
 } from './city.js';
 import { createArtScope, fitBuilding, type LoadModel } from './scene-art.js';
+import { lightAt, signals } from './signals.js';
 import { MAX_CARS, trafficPoses, type RunState } from './sim.js';
 import type { Tuning } from './tuning.js';
 
@@ -45,9 +46,25 @@ export function createScene() {
 
   const midX = EAST / 2;
   const midZ = (NORTH + SOUTH) / 2;
-  box(scene, midX, -0.28, midZ, 450, 0.5, 490, 0x777d7e);
+  const tileHeightScale = 2;
+  const asphaltHeight = 0.2 * tileHeightScale;
+  const turfHeight = (11 / 60) * tileHeightScale - asphaltHeight;
+  const ground = box(scene, midX, turfHeight - 0.251, midZ, 450, 0.5, 490, 0x777d7e);
+  const fallbackRoads = new Group();
+  fallbackRoads.name = 'fallback-roads';
+  scene.add(fallbackRoads);
+  const roadArt = new Group();
+  roadArt.name = 'road-tiles';
+  roadArt.visible = false;
+  scene.add(roadArt);
   for (const road of roads) {
-    box(scene, road.x, -0.05, road.z, road.width, 0.1, road.depth, 0x30363a);
+    box(fallbackRoads, road.x, -0.05, road.z, road.width, 0.1, road.depth, 0x30363a);
+    const vertical = road.depth > road.width;
+    for (const side of [-1, 1]) {
+      const offset = side * (ROAD_HALF - 0.35);
+      box(fallbackRoads, road.x + (vertical ? offset : 0), 0.012, road.z + (vertical ? 0 : offset),
+        vertical ? 0.13 : EAST - 2 * ROAD_HALF, 0.01, vertical ? SOUTH - NORTH - 2 * ROAD_HALF : 0.13, 0xa7b1b1);
+    }
   }
   const buildingBoxes = buildings.map((block, i) =>
     box(scene, block.x, block.height / 2, block.z, block.width, block.height, block.depth,
@@ -59,22 +76,41 @@ export function createScene() {
     box(scene, midX, 0.45, side, BOUNDS.east - BOUNDS.west, 0.9, 0.7, 0x9ba6aa);
   }
 
-  for (const x of [0, EAST]) {
-    for (let z = NORTH + 13; z < SOUTH - 10; z += 8) {
-      box(scene, x, 0.014, z, 0.14, 0.02, 3.5, 0xd8d3bf);
-    }
-    for (const edge of [-1, 1]) {
-      box(scene, x + edge * (ROAD_HALF - 0.35), 0.012, midZ, 0.13, 0.01, SOUTH - NORTH - 2 * ROAD_HALF, 0xa7b1b1);
-    }
+  const roadPaint = new MeshLambertMaterial({ color: 0xe9ddbd });
+  const stripeCount = Math.round(centreLine.length / 8);
+  const stripe = new InstancedMesh(geometry, roadPaint, stripeCount);
+  const transform = new Matrix4();
+  for (let i = 0; i < stripeCount; i++) {
+    const { x, z, yaw } = pathPose(centreLine, i * centreLine.length / stripeCount);
+    stripe.setMatrixAt(i, transform.makeRotationY(-yaw)
+      .scale(new Vector3(0.14, 0.01, 3.5)).setPosition(x, 0.008, z));
   }
-  for (const z of [NORTH, SOUTH]) {
-    for (let x = 13; x < EAST - 10; x += 8) {
-      box(scene, x, 0.014, z, 3.5, 0.02, 0.14, 0xd8d3bf);
-    }
-    for (const edge of [-1, 1]) {
-      box(scene, midX, 0.012, z + edge * (ROAD_HALF - 0.35), EAST - 2 * ROAD_HALF, 0.01, 0.13, 0xa7b1b1);
-    }
-  }
+  scene.add(stripe);
+
+  const lampMaterials = [0xff514a, 0xffc94c, 0x55ed93].map((color) => new MeshBasicMaterial({ color }));
+  const darkLamp = new MeshBasicMaterial({ color: 0x4a4e54 });
+  const signalHeads = signals.map((signal) => {
+    const { line, forward, yaw } = signal;
+    const group = new Group();
+    group.name = 'traffic-signal';
+    group.rotation.y = -yaw;
+    group.position.set(line.x + 6 * forward.x - forward.z * (ROAD_HALF + 0.7), 0,
+      line.z + 6 * forward.z + forward.x * (ROAD_HALF + 0.7));
+    scene.add(group);
+    box(group, 0, 1.34, 0, 0.18, 2.68, 0.18, 0x575e66);
+    box(group, 0, 3.05, 0, 0.58, 1.16, 0.36, 0x161a20);
+    const lamps = [3.4, 3.05, 2.7].map((y) => {
+      const lamp = new Mesh(geometry, darkLamp);
+      lamp.position.set(0, y, 0.19);
+      lamp.scale.set(0.37, 0.26, 0.05);
+      group.add(lamp);
+      return lamp;
+    });
+    const bar = box(scene, line.x - forward.z * ROAD_HALF / 2, 0.009,
+      line.z + forward.x * ROAD_HALF / 2, ROAD_HALF - 0.25, 0.012, 0.27, 0xf4edde);
+    bar.rotation.y = -yaw;
+    return { signal, lamps };
+  });
 
   function bay(zone: Box, signX: number, signZ: number) {
     box(scene, zone.x, 0.025, zone.z, zone.width, 0.03, zone.depth, 0xe7b85a);
@@ -82,8 +118,8 @@ export function createScene() {
     const vertical = zone.depth > zone.width;
     for (let i = -2; i <= 2; i++) {
       box(scene, zone.x + (vertical ? 0 : i * 2.25), 0.067,
-        zone.z + (vertical ? i * 2.25 : 0), vertical ? 5.2 : 0.32, 0.026,
-        vertical ? 0.32 : 5.2, 0xe7b85a);
+        zone.z + (vertical ? i * 2.25 : 0), vertical ? 4 : 0.32, 0.026,
+        vertical ? 0.32 : 4, 0xe7b85a);
     }
     box(scene, signX, 0.95, signZ, 0.2, 1.9, 0.2, 0x9ca3a7);
     box(scene, signX, 2.05, signZ, 0.95, 0.65, 0.95, 0xe7b85a);
@@ -236,6 +272,28 @@ export function createScene() {
           }
           return true;
         })),
+      ...Object.entries(roadTiles).map(([name, tiles]) =>
+        art.use(load, `kenney-road-block-kit/${name}.glb`, ({ scene: model }) => {
+          const [mesh] = model.children;
+          if (!(mesh instanceof Mesh)) return false;
+          // The pack's asphalt is navy; the owner wants no blue in view, so draw bluish texels as neutral grey.
+          for (const material of [mesh.material].flat()) {
+            material.onBeforeCompile = (shader: { fragmentShader: string }) => {
+              shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+                if (diffuseColor.b > diffuseColor.r * 1.2 && diffuseColor.b > diffuseColor.g * 1.15) {
+                  diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
+                }`);
+            };
+          }
+          const instances = new InstancedMesh(mesh.geometry, mesh.material, tiles.length);
+          instances.name = name;
+          tiles.forEach(({ x, z, yaw }, i) => {
+            instances.setMatrixAt(i, transform.makeRotationY(yaw)
+              .scale(new Vector3(TILE_SIZE, tileHeightScale, TILE_SIZE)).setPosition(x, -asphaltHeight, z));
+          });
+          roadArt.add(instances);
+          return true;
+        })),
       ...([
         ['kaykit-city-builder-bits/bench.gltf', 4, 2.8, -0.15, -Math.PI / 2],
         ['kaykit-city-builder-bits/streetlight.gltf', 4, 5.3, 0, 0],
@@ -252,7 +310,14 @@ export function createScene() {
           }
           return true;
         })),
-    ]);
+    ]).then((installed) => {
+      if (roadArt.children.length === Object.keys(roadTiles).length) {
+        fallbackRoads.visible = false;
+        roadArt.visible = true;
+        ground.material = new MeshLambertMaterial({ color: 0x72934c });
+      }
+      return installed;
+    });
     return artLoading;
   }
 
@@ -290,6 +355,10 @@ export function createScene() {
           for (const wheel of wheels) wheel.rotation.x = roll;
         }
       }
+      for (const { signal, lamps } of signalHeads) {
+        const active = ['red', 'amber', 'green'].indexOf(lightAt(signal, state.elapsedTicks));
+        lamps.forEach((lamp, index) => { lamp.material = index === active ? lampMaterials[index]! : darkLamp; });
+      }
       passenger.visible = state.phase === 'pickup';
       if (seatedRider) seatedRider.visible = state.phase === 'dropoff';
       if (passenger.visible && idleMixers.length) {
@@ -313,6 +382,12 @@ export function createScene() {
       seatedRider?.traverse((node) => {
         if (node instanceof SkinnedMesh) node.skeleton.dispose();
       });
+      for (const tile of roadArt.children) (tile as InstancedMesh).dispose();
+      stripe.dispose();
+      roadPaint.dispose();
+      darkLamp.dispose();
+      for (const material of lampMaterials) material.dispose();
+      if (roadArt.visible) ground.material.dispose();
       art.dispose();
       scene.clear();
       geometry.dispose();

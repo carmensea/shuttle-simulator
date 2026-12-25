@@ -104,10 +104,10 @@ async function start() {
 
       runtime.onStep((_dt, frames) => {
         const { run } = game.state();
-        const { phase, trips } = run;
+        const { phase, trips, lastCharge } = run;
         game.step(frames.find(({ playerIndex }) => playerIndex === runtime.localPlayerIndex));
         const next = game.state().run;
-        if (next !== run || next.trips !== trips || (phase !== 'complete' && next.phase === 'complete')) {
+        if (next !== run || next.trips !== trips || next.lastCharge !== lastCharge || (phase !== 'complete' && next.phase === 'complete')) {
           runtime.host.events.emit('checkpoint', { week: next.week, day: next.day });
         }
       });

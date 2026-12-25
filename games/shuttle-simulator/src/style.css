@@ -52,6 +52,7 @@ main { display: flow-root; min-height: 100dvh; }
 h1 { margin: 0; font-size: 1.125rem; }
 p { margin: 0.18rem 0; }
 #hint { min-height: 1.35em; }
+#light-ahead { margin-block: 0; font-weight: 700; }
 #controls-help { max-width: 31rem; font-size: 0.875rem; color: #e1e8ec; }
 .desk-help > span { display: block; margin-top: 0.18rem; }
 .stats { display: flex; flex-wrap: wrap; gap: 0.2rem 1.1rem; margin: 0.36rem 0; }

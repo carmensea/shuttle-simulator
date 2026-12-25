@@ -11,6 +11,12 @@ unpaid amount carries over and must be paid with the next bill. Missing the
 quota or falling short on a bill while carrying debt ends the run. The day
 clock stops in menus.
 
+Stop at the white line on red. The signal’s top lamp and HUD text both
+identify red lights. The proposed defaults are $20 per red-light ticket and
+$20 per counted crash for repairs. Unpaid charges join the weekly bill.
+The optional Kenney Road Block Kit tiles add asphalt, sidewalks and grass to
+the same pick-up, airport and hotel loop.
+
 Play with arrows or WASD, Shift for Gas and Space to brake. On a standard
 controller, use the D-pad or left stick to drive, the south button or right
 trigger for Gas, and the east button or left trigger to brake. Phones use Open

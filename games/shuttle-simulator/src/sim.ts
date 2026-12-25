@@ -1,9 +1,10 @@
 import { FIXED_DT, SeededRng } from '@gm/sdk/core';
 
 import {
-  AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone,
+  AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, ROAD_HALF, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone,
   lanePose, lanes, vanRadius, type Lane, type Point,
 } from './city.js';
+import { lightAt, signalPosition, signals, trafficStops } from './signals.js';
 import { AIRPORT_QUOTA, DEFAULT_DESIGN, WEEK_BONUS, WEEK_DAYS, type Tuning } from './tuning.js';
 
 const STOP_SPEED = 0.45;
@@ -55,6 +56,12 @@ export interface RunState {
   openingMoney: number;
   carriedShortfall: number;
   settlement: WeekSettlement | null;
+  priorUnpaidCharges: number;
+  priorRepairTotal: number;
+  cashSpent: number;
+  repairTotal: number;
+  ticketTotal: number;
+  lastCharge: { kind: 'repair' | 'ticket'; cost: number; tick: number } | null;
   phase: 'requests' | 'pickup' | 'dropoff' | 'freeDrive' | 'complete';
   durationTicks: number;
   requests: RideRequest[];
@@ -89,8 +96,9 @@ export function createRun(
   seed: number,
   tuning = DEFAULT_DESIGN.globals,
   day = 1,
-  { week = 1, priorAirportPeople = 0, openingMoney = 0, carriedShortfall = 0 }: Partial<
-    Pick<RunState, 'week' | 'priorAirportPeople' | 'openingMoney' | 'carriedShortfall'>
+  { week = 1, priorAirportPeople = 0, openingMoney = 0, carriedShortfall = 0,
+    priorUnpaidCharges = 0, priorRepairTotal = 0 }: Partial<
+    Pick<RunState, 'week' | 'priorAirportPeople' | 'openingMoney' | 'carriedShortfall' | 'priorUnpaidCharges' | 'priorRepairTotal'>
   > = {},
 ): RunState {
   const daySeed = seed ^ Math.imul((week - 1) * WEEK_DAYS + day - 1, 0x9e3779b9);
@@ -116,6 +124,7 @@ export function createRun(
   });
   return {
     seed, day, week, priorAirportPeople, openingMoney, carriedShortfall, settlement: null,
+    priorUnpaidCharges, priorRepairTotal, cashSpent: 0, repairTotal: 0, ticketTotal: 0, lastCharge: null,
     phase: 'requests', durationTicks: Math.round(tuning['day.seconds'] / FIXED_DT),
     requests, active: null, airportPeople: 0, hotelMoney: 0, trips: 0, result: '',
     elapsedTicks: 0, crashes: 0, lastCrashTick: null, crashContact: false,
@@ -136,8 +145,8 @@ export function settleWeek(run: RunState, tuning: Tuning) {
   const outcome = weekOutcome(run);
   if (!outcome || run.settlement) return;
   const bill = tuning['week.livingbill'];
-  const due = run.carriedShortfall + bill;
-  const cash = run.openingMoney + run.hotelMoney + (outcome === 'met' ? WEEK_BONUS : 0);
+  const due = amountOwed(run) + bill;
+  const cash = balance(run) + (outcome === 'met' ? WEEK_BONUS : 0);
   run.settlement = { bill, owed: Math.max(0, due - cash), cashLeft: Math.max(0, cash - due) };
 }
 
@@ -147,7 +156,22 @@ export function runEnded(run: RunState) {
 }
 
 export function balance(run: RunState) {
-  return run.settlement?.cashLeft ?? (run.openingMoney + run.hotelMoney);
+  return run.settlement?.cashLeft ?? (run.openingMoney + run.hotelMoney - run.cashSpent);
+}
+
+function unpaidCharges(run: RunState) {
+  return run.priorUnpaidCharges + run.repairTotal + run.ticketTotal - run.cashSpent;
+}
+
+export function amountOwed(run: RunState) {
+  return run.settlement?.owed ?? (run.carriedShortfall + unpaidCharges(run));
+}
+
+function charge(run: RunState, kind: 'repair' | 'ticket', cost: number) {
+  run.cashSpent += Math.min(balance(run), cost);
+  if (kind === 'repair') run.repairTotal += cost;
+  else run.ticketTotal += cost;
+  run.lastCharge = { kind, cost, tick: run.elapsedTicks };
 }
 
 export function restartDay(run: RunState, tuning: Tuning) {
@@ -163,6 +187,7 @@ export function advanceDay(run: RunState, tuning: Tuning) {
     ? createRun(run.seed, tuning, 1, { week: run.week + 1, openingMoney, carriedShortfall: run.settlement?.owed ?? 0 })
     : createRun(run.seed, tuning, run.day + 1, {
       week: run.week, priorAirportPeople: weeklyPassengers(run), openingMoney, carriedShortfall: run.carriedShortfall,
+      priorUnpaidCharges: unpaidCharges(run), priorRepairTotal: run.priorRepairTotal + run.repairTotal,
     });
 }
 
@@ -215,10 +240,22 @@ function drive(state: RunState, input: DriveInput, tuning: Tuning): void {
     if (!state.crashContact) {
       state.crashes++;
       state.lastCrashTick = state.elapsedTicks;
+      charge(state, 'repair', tuning['money.repair']);
     }
     state.crashContact = true;
     van.speed = cityHit ? 0 : van.speed * tuning['van.crashspeed'];
     return;
+  }
+  for (const signal of signals) {
+    if (lightAt(signal, state.elapsedTicks) !== 'red') continue;
+    const before = signalPosition(signal, van);
+    const after = signalPosition(signal, next);
+    if (before.ahead <= 0 || after.ahead > 0) continue;
+    const fraction = before.ahead / (before.ahead - after.ahead);
+    const across = before.across + fraction * (after.across - before.across);
+    if (across >= -0.5 && across <= ROAD_HALF + 0.5) {
+      charge(state, 'ticket', tuning['money.ticket']);
+    }
   }
   Object.assign(van, next, { yaw });
   if (!hitsCity(van, vanRadius + 0.35) && cars.every((car) => distance(van, car) > clearance + 0.35)) {
@@ -231,8 +268,16 @@ function advanceTraffic(state: RunState, tuning: Tuning): void {
   const poses = trafficPoses(state, tuning);
   // Use the same start-of-tick positions for every car, including cars in a queue.
   for (const [index, car] of cars.entries()) {
-    const metres = tuning['traffic.speed'] * (1 + car.pace * tuning['traffic.variation']) * FIXED_DT;
-    const progress = car.progress + (car.lane === 0 ? metres : -metres);
+    let metres = tuning['traffic.speed'] * (1 + car.pace * tuning['traffic.variation']) * FIXED_DT;
+    const length = lanes[car.lane].length;
+    const direction = car.lane === 0 ? 1 : -1;
+    for (const { signal, progress: stop } of trafficStops[car.lane]!) {
+      if (lightAt(signal, state.elapsedTicks) !== 'red') continue;
+      const gap = (((stop - car.progress) * direction % length) + length) % length;
+      metres = Math.min(gap, metres);
+    }
+    if (metres < 1e-8) continue;
+    const progress = car.progress + direction * metres;
     const from = poses[index]!;
     const next = lanePose(car.lane, progress);
     const blockedBy = (obstacle: Point, clearance: number) => {

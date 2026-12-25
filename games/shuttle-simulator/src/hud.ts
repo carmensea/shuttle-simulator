@@ -2,14 +2,15 @@ import { FIXED_DT } from '@gm/sdk/core';
 import { createMenu } from '@gm/sdk/menu';
 
 import { rideActions } from './manifest.js';
-import { balance, destinationName, isDriving, routeHint, runEnded, shiftTime, weeklyPassengers, weekOutcome, type RunState } from './sim.js';
+import { lightAhead } from './signals.js';
+import { amountOwed, balance, destinationName, isDriving, routeHint, runEnded, shiftTime, weeklyPassengers, weekOutcome, type RunState } from './sim.js';
 import { AIRPORT_QUOTA, WEEK_BONUS } from './tuning.js';
 
 type Marker = { x: number; y: number } | null;
 export type Command = 'pause' | 'restart' | 'nextDay' | 'restartRun' | 'confirmRestart' | 'cancelRestart' | typeof rideActions[number];
 
 function summary(run: RunState) {
-  return `Airport passengers ${run.airportPeople} · Hotel pay $${run.hotelMoney} · Trips ${run.trips} · Crashes ${run.crashes}`;
+  return `Airport passengers ${run.airportPeople} · Hotel pay $${run.hotelMoney} · Trips ${run.trips} · Crashes ${run.crashes} · Repairs $${run.repairTotal}`;
 }
 
 export function createHud(command: (action: Command) => void, setMenuOpen: (open: boolean) => void) {
@@ -29,6 +30,10 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
   const menuProgress = get('menu-progress');
   const live = get('announcement');
   const impact = get('impact');
+  const chargeAnnouncement = get('charge-announcement');
+  const light = get('light-ahead');
+  const debt = get('debt');
+  const owed = get('owed');
   const dialog = get<HTMLDialogElement>('work-menu');
   const title = get('menu-title');
   const detail = get('menu-detail');
@@ -54,8 +59,6 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
   }, { signal: abort.signal });
 
   let shownRun: RunState | undefined;
-  let announcedCrash = 0;
-  let lastCrashAnnouncement = -Infinity;
 
   function set(element: HTMLElement, value: string) {
     if (element.textContent !== value) element.textContent = value;
@@ -116,7 +119,9 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
         ? (outcome === 'missed' ? ' Run over.' : ' Could not clear last week’s debt. Run over.')
         : bill?.owed ? ' Owed amount carries to next week.' : '';
       const day = outcome ? `Day ${run.day} complete. ` : '';
-      set(detail, `${day}${run.result} ${summary(run)}.${pay}${money}${result}`);
+      const repairs = outcome ? ` Week repairs $${run.priorRepairTotal + run.repairTotal}.` : '';
+      const owedToday = !bill && amountOwed(run) ? ` Owed $${amountOwed(run)}.` : '';
+      set(detail, `${day}${run.result} ${summary(run)}.${repairs}${owedToday}${pay}${money}${result}`);
       if (!ended) add(outcome === 'met' ? 'Start next week' : 'Start next day', 'nextDay');
       if (!outcome) add('Restart day', 'restart');
       add(ended ? 'Start again…' : 'Restart run…', 'restartRun');
@@ -171,30 +176,31 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
       set(week, String(run.week));
       set(progress, `${passengers}/${AIRPORT_QUOTA}`);
       set(cash, money);
+      const due = amountOwed(run);
+      debt.hidden = due === 0;
+      set(owed, `$${due}`);
       const status = `Week ${run.week} · Airport passengers this week: ${passengers} of ${AIRPORT_QUOTA} · ${money}`;
       set(menuProgress, status);
       const driving = isDriving(run);
       const menuOpen = confirmingRestart || paused || !driving;
       pause.disabled = menuOpen;
       restart.disabled = menuOpen;
-      impact.hidden = paused || !driving || run.lastCrashTick === null ||
-        (run.elapsedTicks - run.lastCrashTick) * FIXED_DT > 1.2;
-
-      const dayChanged = shownRun !== run;
+      const ahead = menuOpen ? undefined : lightAhead(run.van, run.elapsedTicks);
+      set(light, ahead ? `Light ahead: ${ahead.light}` : '');
+      const charge = run.lastCharge;
+      impact.hidden = menuOpen || !charge || (run.elapsedTicks - charge.tick) * FIXED_DT > 2.5;
+      const notice = !impact.hidden && charge
+        ? `${charge.kind === 'repair' ? 'Crash repair' : 'Red light ticket'} · $${charge.cost}` : '';
+      set(impact, notice);
+      set(chargeAnnouncement, notice);
       if (showScreen(run, paused, confirmingRestart)) {
         const rulesAnnouncement = rules.hidden ? '' : ` ${rules.textContent}`;
         const announcement = dialog.open ? `${title.textContent}. ${detail.textContent} ${status}${rulesAnnouncement}` : stage;
         set(dialog.open ? get('menu-status') : live, announcement);
-      } else if (!paused && driving && run.crashes > announcedCrash &&
-        run.elapsedTicks - lastCrashAnnouncement >= 120) {
-        lastCrashAnnouncement = run.elapsedTicks;
-        set(live, `Crash. ${run.crashes} total.`);
       }
       runActions.inert = menuOpen;
       if (menuOpen) runActions.setAttribute('aria-hidden', 'true');
       else runActions.removeAttribute('aria-hidden');
-      if (dayChanged) lastCrashAnnouncement = -Infinity;
-      announcedCrash = run.crashes;
       for (const [name, marker] of Object.entries(labels)) {
         const element = get(`${name}-label`);
         element.hidden = !marker || dialog.open;

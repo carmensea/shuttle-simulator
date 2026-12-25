@@ -24,6 +24,12 @@ export function createGame() {
     state = data.run.week === undefined ? newSave(data.run.seed, design) : structuredClone(data);
     state.run.carriedShortfall ??= 0;
     state.run.settlement ??= null;
+    state.run.priorUnpaidCharges ??= 0;
+    state.run.priorRepairTotal ??= 0;
+    state.run.cashSpent ??= 0;
+    state.run.repairTotal ??= 0;
+    state.run.ticketTotal ??= 0;
+    state.run.lastCharge ??= null;
     settleWeek(state.run, design.globals);
   }
 

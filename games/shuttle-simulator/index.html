@@ -12,6 +12,7 @@
       <section id="hud" aria-label="Shuttle progress">
         <h1 id="goal">Starting shuttle simulator…</h1>
         <p id="hint"></p>
+        <p id="light-ahead" role="status" aria-atomic="true"></p>
         <dl class="stats">
           <div><dt>Time</dt><dd id="time" aria-live="off">9:00 AM</dd></div>
           <div><dt>Crashes</dt><dd id="crashes">0</dd></div>
@@ -21,6 +22,7 @@
             <dd id="week-progress"></dd>
           </div>
           <div><dt>Cash<span class="sr-only"> balance</span></dt><dd id="cash"></dd></div>
+          <div id="debt" hidden><dt>Owed</dt><dd id="owed"></dd></div>
         </dl>
         <div class="run-actions">
           <button id="pause" type="button" disabled>Pause</button>
@@ -29,7 +31,7 @@
         <p id="controls-help">
           <span class="touch-help">Touch the lower-left area and drag the floating joystick. Up cruises, down slows and backs up, and sideways steers.</span>
           <span class="desktop-directions">Up cruises, Down slows and backs up, Left and Right steer.</span>
-          Hold Gas to speed up or Brake to stop. Release the driving controls to coast. Choose a ride, then follow the bay signs. The shift runs from 9 AM to 5 PM. The clock advances in 15-minute steps and stops in menus. Take 200 passengers to the airport in five days to earn one $500 payment. Missing the quota ends the run. Hotel drop-offs pay $15 per passenger. Restart day keeps earlier days.
+          Hold Gas to speed up or Brake to stop. Release the driving controls to coast. Choose a ride, then follow the bay signs. The shift runs from 9 AM to 5 PM. The clock advances in 15-minute steps and stops in menus. Take 200 passengers to the airport in five days to earn one $500 payment. Missing the quota ends the run. Hotel drop-offs pay $15 per passenger. Brake before the white line at a red light. The top lamp is red, the middle lamp is amber, and the bottom lamp is green. Crossing on red costs a ticket. Amber is free. Crashes cost money to repair. Unpaid charges are due with the living bill. Restart day keeps earlier days.
           <span class="desk-help">
             <span>Keyboard · Arrows or WASD. Shift for Gas, Space to brake, P to pause, R to restart the day. Use arrows or Tab and Enter in menus.</span>
             <span>Controller · D-pad or left stick. South button or right trigger for Gas. East button or left trigger to brake. Start to pause. Use the D-pad or left stick and south button in menus.</span>
@@ -38,7 +40,8 @@
       </section>
 
       <span id="announcement" class="sr-only" role="status" aria-atomic="true"></span>
-      <span id="impact" class="badge impact" hidden aria-hidden="true">Crash</span>
+      <span id="impact" class="badge impact" hidden aria-hidden="true"></span>
+      <span id="charge-announcement" class="sr-only" role="status" aria-atomic="true"></span>
       <span id="pickup-label" class="badge marker" hidden aria-hidden="true">Pick-up</span>
       <span id="airport-label" class="badge marker" hidden aria-hidden="true">Airport</span>
 

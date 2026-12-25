@@ -19,6 +19,8 @@
     "day.airportgroup": 12,
     "day.hotelgroupmax": 3,
     "day.hotelpay": 15,
+    "money.repair": 20,
+    "money.ticket": 20,
     "week.livingbill": 450
   },
   "entities": {}

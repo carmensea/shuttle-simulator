@@ -19,6 +19,8 @@ const sliders = {
   'day.airportrequests': ['Airport requests per day', 4, 1, 5, 1],
   'day.airportgroup': ['Passengers per airport request', 12, 1, 12, 1],
   'day.hotelgroupmax': ['Maximum passengers per hotel request', 3, 1, 10, 1],
+  'money.repair': ['Crash repair ($)', 20, 0, 1000, 1],
+  'money.ticket': ['Red light ticket ($)', 20, 0, 1000, 1],
   'week.livingbill': ['Weekly living bill ($)', 450, 0, 1000, 1],
   'day.hotelpay': ['Hotel pay per passenger ($)', 15, 5, 50, 1],
 } as const;
@@ -33,7 +35,7 @@ export const controls: ControlDecl[] = Object.entries(sliders).map(([id, [label,
   id,
   label,
   scope: 'global',
-  group: id.startsWith('week.') ? 'Money' : id.startsWith('day.') ? 'Trips' : id.startsWith('van.') ? 'Van handling' : 'Traffic',
+  group: id.startsWith('week.') || id.startsWith('money.') ? 'Money' : id.startsWith('day.') ? 'Trips' : id.startsWith('van.') ? 'Van handling' : 'Traffic',
   path: `/globals/${id}`,
   widget: { kind: 'slider', min, max, step },
   default: value,
@@ -42,7 +44,7 @@ export const controls: ControlDecl[] = Object.entries(sliders).map(([id, [label,
 const defaults = Object.fromEntries(Object.entries(sliders).map(([id, [, value]]) => [id, value])) as Tuning;
 const shape = Object.fromEntries(Object.entries(sliders).map(([id, [, value, min, max]]): [string, z.ZodType<number>] => {
   const range = z.number().min(min).max(max);
-  const setting = (id === 'traffic.count' || id.startsWith('day.') || id.startsWith('week.') ? range.int() : range).default(value);
+  const setting = (id === 'traffic.count' || id.startsWith('day.') || id.startsWith('week.') || id.startsWith('money.') ? range.int() : range).default(value);
   // Older editor designs allowed airport groups of up to 30.
   return [id, id === 'day.airportgroup' ? z.preprocess(
     (input) => typeof input === 'number' && Number.isInteger(input) && input > max && input <= 30 ? max : input,

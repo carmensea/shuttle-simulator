@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import type {} from '@gm/sdk/test';
 
+const hasRoadArt = existsSync(new URL('../public/assets/kenney-road-block-kit/grass-road.glb', import.meta.url));
 const hasLocalArt = existsSync(new URL('../public/assets/shuttle-kit/minibus-blue.glb', import.meta.url));
 
 async function boot(page: Page, chooseRide = true) {
@@ -32,6 +33,8 @@ test('boots and renders, drives from the keyboard, and can pause and restart', a
   const canvas = page.getByLabel('Shuttle driving area');
   await expect(canvas).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Day 1 · Stop at pick-up' })).toBeVisible();
+  await expect(page.locator('#light-ahead')).toHaveAttribute('role', 'status');
+  await expect(page.locator('#controls-help')).toContainText('Brake before the white line at a red light.');
   await expect(page.locator('#controls-help')).toContainText('Arrows or WASD. Shift for Gas, Space to brake, P to pause, R to restart the day.');
   await expect(page.locator('#controls-help')).toContainText('D-pad or left stick. South button or right trigger for Gas. East button or left trigger to brake. Start to pause.');
   await page.keyboard.down('ArrowUp');
@@ -198,7 +201,7 @@ for (const viewport of [
     test('shows the pick-up label clear of the HUD and lower control area', async ({ page }) => {
       test.setTimeout(90_000);
       await boot(page, false);
-      if (hasLocalArt) await expect(page.locator('html')).toHaveAttribute('data-art-models', '11', { timeout: 30_000 });
+      if (hasLocalArt) await expect(page.locator('html')).toHaveAttribute('data-art-models', hasRoadArt ? '13' : '11', { timeout: 30_000 });
       await chooseAirport(page);
       const label = page.locator('#pickup-label');
       await expect(label).toBeInViewport({ ratio: 1 });
