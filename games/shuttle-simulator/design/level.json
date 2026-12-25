@@ -1,23 +1,17 @@
 {
   "schemaVersion": 1,
   "globals": {
-    "player.speed": 4,
-    "level.size": 12
+    "van.topspeed": 16.5,
+    "van.acceleration": 4.8,
+    "van.braking": 10,
+    "van.coasting": 1.6,
+    "van.reversespeed": 4,
+    "van.steering": 1.7,
+    "van.highspeedsteering": 0.52,
+    "van.crashspeed": 0.25,
+    "traffic.count": 10,
+    "traffic.speed": 8,
+    "traffic.variation": 0.25
   },
-  "entities": {
-    "spawn_01K8ZTEMP00000000000000001": {
-      "id": "spawn_01K8ZTEMP00000000000000001",
-      "prefab": "spawn",
-      "level": "main",
-      "origin": "build",
-      "props": { "x": -3, "z": 0 }
-    },
-    "spawn_01K8ZTEMP00000000000000002": {
-      "id": "spawn_01K8ZTEMP00000000000000002",
-      "prefab": "spawn",
-      "level": "main",
-      "origin": "build",
-      "props": { "x": 3, "z": 0 }
-    }
-  }
+  "entities": {}
 }

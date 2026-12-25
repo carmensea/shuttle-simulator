@@ -1,0 +1,43 @@
+import type { ControlDecl } from '@ogm/contracts';
+import { z } from 'zod';
+
+const sliders = {
+  'van.topspeed': ['Top speed (m/s)', 16.5, 10, 24, 0.5],
+  'van.acceleration': ['Acceleration (m/s²)', 4.8, 2, 9, 0.1],
+  'van.braking': ['Braking (m/s²)', 10, 5, 18, 0.5],
+  'van.coasting': ['Coasting drag (m/s²)', 1.6, 0.5, 4, 0.1],
+  'van.reversespeed': ['Reverse speed (m/s)', 4, 2, 7, 0.5],
+  'van.steering': ['Steering response', 1.7, 0.7, 2.5, 0.1],
+  'van.highspeedsteering': ['Steering at top speed', 0.52, 0.25, 0.85, 0.01],
+  'van.crashspeed': ['Speed retained in traffic crashes', 0.25, 0, 0.5, 0.05],
+  'traffic.count': ['Traffic cars', 10, 0, 14, 1],
+  'traffic.speed': ['Traffic speed (m/s)', 8, 3, 15, 0.5],
+  'traffic.variation': ['Traffic speed variation', 0.25, 0, 0.45, 0.05],
+} as const;
+
+export type Tuning = Record<keyof typeof sliders, number>;
+
+export const controls: ControlDecl[] = Object.entries(sliders).map(([id, [label, value, min, max, step]]) => ({
+  id,
+  label,
+  scope: 'global',
+  group: id.startsWith("van.") ? "Van handling" : "Traffic",
+  path: `/globals/${id}`,
+  widget: { kind: 'slider', min, max, step },
+  default: value,
+}));
+
+const defaults = Object.fromEntries(Object.entries(sliders).map(([id, [, value]]) => [id, value])) as Tuning;
+const shape = Object.fromEntries(Object.entries(sliders).map(([id, [, value, min, max]]) => {
+  const range = z.number().min(min).max(max);
+  return [id, (id === 'traffic.count' ? range.int() : range).default(value)];
+})) as Record<keyof Tuning, z.ZodDefault<z.ZodNumber>>;
+
+export const levelDesignSchema = z.object({
+  schemaVersion: z.literal(1).default(1),
+  globals: z.object(shape).default(defaults),
+  entities: z.record(z.string(), z.never()).default({}),
+});
+
+export type LevelDesign = z.infer<typeof levelDesignSchema>;
+export const DEFAULT_DESIGN = levelDesignSchema.parse({});

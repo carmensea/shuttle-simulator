@@ -2,25 +2,41 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Shuttle Simulator</title>
-    <style>
-      html,
-      body,
-      #game {
-        width: 100%;
-        height: 100%;
-        margin: 0;
-        overflow: hidden;
-      }
-
-      #game {
-        display: block;
-      }
-    </style>
+    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <canvas id="game" data-gm-play-area></canvas>
+    <main>
+      <canvas id="game" data-gm-play-area tabindex="0" aria-label="Shuttle driving area" aria-describedby="controls-help"></canvas>
+      <section id="hud" aria-label="Shuttle run">
+        <h1 id="goal">Starting shuttle simulator…</h1>
+        <p id="hint"></p>
+        <dl class="stats">
+          <div><dt>Time</dt><dd id="time">0.0 s</dd></div>
+          <div><dt>Crashes</dt><dd id="crashes">0</dd></div>
+          <div><dt>Best</dt><dd id="best">—</dd></div>
+          <div><dt>Speed</dt><dd id="speed">0 km/h</dd></div>
+        </dl>
+        <div class="run-actions">
+          <button id="pause" type="button" disabled>Pause</button>
+          <button id="restart" type="button" disabled>Restart</button>
+        </div>
+        <p id="controls-help">
+          <span class="desk-help">Arrow keys or WASD to drive. P pauses, R restarts. </span>Hold Brake at a stop to reverse.
+        </p>
+      </section>
+
+      <span id="announcement" class="sr-only" role="status" aria-atomic="true"></span>
+      <span id="impact" class="badge impact" hidden aria-hidden="true">Crash</span>
+      <span id="pickup-label" class="badge marker" hidden aria-hidden="true">Pick-up</span>
+      <span id="airport-label" class="badge marker" hidden aria-hidden="true">Airport</span>
+
+      <div id="preview-controls" hidden>
+        <div id="steer" aria-hidden="true"><span>Steer</span><i></i></div>
+        <div class="pedals"></div>
+      </div>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,7 @@ import { ownSdkVersion, resolvedSdk } from '@gm/sdk/vite';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { DEFAULT_DESIGN } from '../src/game.js';
+import { DEFAULT_DESIGN } from '../src/tuning.js';
 import { manifest } from '../src/manifest.js';
 
 /* The publisher copies a build dir into the games host and the API parses these two files with these schemas. */
@@ -32,16 +32,23 @@ describe('the build writes the files a published build needs', () => {
     });
   });
 
-  it('dist/design/design.json is the folded template design', () => {
+  it('dist/design/design.json is the folded shuttle design', () => {
     const design = DesignDocSchema.parse(readJson('design/design.json'));
     expect(design.entities).toEqual(DEFAULT_DESIGN.entities);
     expect(design.globals).toMatchObject({
       ...DEFAULT_DESIGN.globals,
-      'scenery.settings': { version: 1, terrain: [], lighting: 'warm-forest' },
     });
   });
 
-  it('dist/credits.json is regenerated from the template lock', () => {
+  it('dist/credits.json is regenerated from the shuttle lock', () => {
     expect(creditsDocumentSchema.parse(readJson('credits.json'))).toEqual({ version: 1, packs: [] });
+  });
+
+  it('ships no asset packs or unused WASM and stays below the startup budget', () => {
+    const directory = join(outDir, 'assets');
+    const files = readdirSync(directory);
+    expect(files.every((file) => /\.(?:js|css)$/.test(file))).toBe(true);
+    const bytes = files.reduce((sum, file) => sum + statSync(join(directory, file)).size, 0);
+    expect(bytes).toBeLessThan(2 * 1024 * 1024);
   });
 });

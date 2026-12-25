@@ -15,9 +15,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    // CI builds every workspace package just before browser tests; locally, rebuild the
-    // template's workspace dependencies so a stale dist/ from another branch is not bundled.
-    command: `${process.env.CI ? '' : "pnpm --filter '@gm/template-game-3d^...' run build && "}pnpm exec tsc --noEmit && pnpm exec vite build --mode test && pnpm preview`,
+    command: "pnpm exec tsc --noEmit && pnpm exec vite build --mode test && pnpm preview",
     url: 'http://127.0.0.1:23173',
     reuseExistingServer: false,
     timeout: 300_000,

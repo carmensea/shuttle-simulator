@@ -1,0 +1,144 @@
+:root {
+  color-scheme: dark;
+  font: 100%/1.35 system-ui, sans-serif;
+  background: #212a30;
+  color: #f5f5f2;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { display: flow-root; min-height: 100dvh; }
+[hidden] { display: none !important; }
+
+#game {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#game:focus-visible {
+  outline: 3px solid #ffd577;
+  outline-offset: -4px;
+}
+
+#hud {
+  position: relative;
+  margin-block-start: max(0.55rem, env(safe-area-inset-top));
+  margin-inline-start: max(0.55rem, env(safe-area-inset-left));
+  width: fit-content;
+  max-width: calc(100% - max(0.55rem, env(safe-area-inset-left)) - max(0.55rem, env(safe-area-inset-right)));
+  background: #171f26;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid #84929c;
+  border-radius: 0.42rem;
+  pointer-events: auto;
+  z-index: 2;
+}
+
+h1 { margin: 0; font-size: 1.125rem; }
+p { margin: 0.18rem 0; }
+#hint { min-height: 1.35em; }
+#controls-help { max-width: 31rem; font-size: 0.875rem; color: #e1e8ec; }
+.stats { display: flex; flex-wrap: wrap; gap: 0.2rem 1.1rem; margin: 0.36rem 0; }
+.stats dt { color: #e1e8ec; font-size: 0.875rem; }
+.stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.run-actions { display: flex; flex-wrap: wrap; gap: 0.42rem; }
+
+button {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid #a8b6c0;
+  border-radius: 0.35rem;
+  color: #f5f5f2;
+  background: #2c3943;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+button:focus-visible { outline: 3px solid #ffd577; outline-offset: 2px; }
+button:hover { background: #404d58; }
+button:disabled { opacity: 0.7; cursor: default; }
+
+.badge {
+  position: fixed;
+  z-index: 1;
+  pointer-events: none;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid #f2cb77;
+  border-radius: 0.32rem;
+  background: #171f26;
+  color: #fff8ea;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.marker { transform: translate(-50%, -100%); }
+.impact { top: 60%; left: 50%; transform: translateX(-50%); }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+#preview-controls { display: none; }
+
+@media (any-pointer: coarse) {
+  .desk-help { display: none; }
+  #preview-controls {
+    position: fixed;
+    bottom: max(0.65rem, env(safe-area-inset-bottom));
+    left: max(0.65rem, env(safe-area-inset-left));
+    right: max(0.65rem, env(safe-area-inset-right));
+    display: flex;
+    align-items: end;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  #steer, .pedals button {
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+  }
+
+  #steer {
+    width: 100px;
+    height: 66px;
+    position: relative;
+    border: 1px solid #a8b6c0;
+    border-radius: 10px;
+    background: #171f26;
+    text-align: center;
+    font-weight: 700;
+  }
+
+  #steer i {
+    position: absolute;
+    inset: 24px auto auto calc(50% - 16px);
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: #ffd577;
+    transform: translateX(var(--steer-offset, 0px));
+  }
+
+  .pedals { display: flex; gap: 0.45rem; }
+  .pedals button { min-width: 62px; min-height: 60px; background: #171f26; }
+  .pedals button[data-held] { background: #f2ca75; color: #171f26; }
+}
+
+@media (max-height: 420px) {
+  #hud { max-width: 17.5rem; padding-block: 0.28rem; font-size: 0.875rem; }
+  h1 { font-size: 1rem; }
+  .stats { gap: 0.2rem 0.75rem; margin-block: 0.2rem; }
+  #controls-help { display: none; }
+}

@@ -1,135 +1,155 @@
 import {
-  BoxGeometry,
-  CapsuleGeometry,
-  Color,
-  DirectionalLight,
-  HemisphereLight,
-  Mesh,
-  MeshStandardMaterial,
-  PerspectiveCamera,
-  Plane,
-  Raycaster,
-  Scene,
-  Vector2,
-  Vector3,
-  type Camera,
+  AmbientLight, BoxGeometry, DirectionalLight, Fog, Group, Mesh, MeshLambertMaterial,
+  PerspectiveCamera, Scene, Vector3,
 } from 'three';
 
-import type { GameSave, LevelDesign, SceneAdapter } from './game.js';
+import {
+  AIRPORT, BOUNDS, EAST, NORTH, PICKUP, ROAD_HALF, SOUTH, buildings, clamp, roads, type Box,
+} from './city.js';
+import { MAX_CARS, trafficPoses, type RunState } from './sim.js';
+import type { Tuning } from './tuning.js';
 
-export interface SceneHandle extends SceneAdapter {
-  scene: Scene;
-  camera: Camera;
-  setCamera(camera: Camera): void;
-  sync(state: GameSave): void;
-  resize(width: number, height: number): void;
-  dispose(): void;
-}
-
-export function createScene(design: LevelDesign): SceneHandle {
+export function createScene() {
   const scene = new Scene();
-  scene.background = new Color(0xb8c0c8);
-  const camera = new PerspectiveCamera(45, 16 / 9, 0.1, 200);
-  const size = design.globals['level.size'];
-  camera.position.set(size * 0.75, size * 0.7, size * 0.75);
-  camera.lookAt(0, 0, 0);
+  scene.background = new Fog(0xaab8bf, 55, 145).color;
+  scene.fog = new Fog(scene.background, 55, 145);
+  const camera = new PerspectiveCamera(48, 1, 0.15, 155);
+  const geometry = new BoxGeometry();
+  const materials = new Map<number, MeshLambertMaterial>();
 
-  const floorMaterial = new MeshStandardMaterial({ color: 0x717b74, roughness: 0.9 });
-  const wallMaterial = new MeshStandardMaterial({ color: 0x89929a, roughness: 0.85 });
-  const playerMaterial = new MeshStandardMaterial({ color: 0xe5a34d, roughness: 0.65 });
-  const floor = new Mesh(new BoxGeometry(size, 0.2, size), floorMaterial);
-  floor.position.y = -0.1;
-  scene.add(floor);
+  function box(parent: Scene | Group, x: number, y: number, z: number, w: number, h: number, d: number, color: number) {
+    let material = materials.get(color);
+    if (!material) {
+      material = new MeshLambertMaterial({ color });
+      materials.set(color, material);
+    }
+    const mesh = new Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(w, h, d);
+    parent.add(mesh);
+    return mesh;
+  }
 
-  const wallThickness = 0.25;
-  const wallHeight = 2;
-  const walls = [
-    new Mesh(new BoxGeometry(size, wallHeight, wallThickness), wallMaterial),
-    new Mesh(new BoxGeometry(size, wallHeight, wallThickness), wallMaterial),
-    new Mesh(new BoxGeometry(wallThickness, wallHeight, size), wallMaterial),
-    new Mesh(new BoxGeometry(wallThickness, wallHeight, size), wallMaterial),
-  ];
-  walls[0]!.position.set(0, wallHeight / 2, -size / 2);
-  walls[1]!.position.set(0, wallHeight / 2, size / 2);
-  walls[2]!.position.set(-size / 2, wallHeight / 2, 0);
-  walls[3]!.position.set(size / 2, wallHeight / 2, 0);
-  for (const wall of walls) wall.userData.occluder = true;
-  scene.add(...walls);
-  scene.add(new HemisphereLight(0xffffff, 0x4d5560, 2.2));
-  const sun = new DirectionalLight(0xffffff, 2.5);
-  sun.position.set(6, 10, 4);
+  scene.add(new AmbientLight(0xffffff, 1.65));
+  const sun = new DirectionalLight(0xffeddb, 2);
+  sun.position.set(-30, 50, 38);
   scene.add(sun);
 
-  const players = new Map<string, Mesh>();
-  const raycaster = new Raycaster();
-  const projectedPosition = new Vector3();
-  const ground = new Plane(new Vector3(0, 1, 0), 0);
-  const groundPoint = new Vector3();
+  const midX = EAST / 2;
+  const midZ = (NORTH + SOUTH) / 2;
+  box(scene, midX, -0.28, midZ, 450, 0.5, 490, 0x777d7e);
+  for (const road of roads) {
+    box(scene, road.x, -0.05, road.z, road.width, 0.1, road.depth, 0x30363a);
+  }
+  for (const [i, block] of buildings.entries()) {
+    box(scene, block.x, block.height / 2, block.z, block.width, block.height, block.depth,
+      [0x787f84, 0x888782, 0x727d82, 0x959c9d][i % 4]!);
+  }
+  for (const side of [BOUNDS.west, BOUNDS.east]) {
+    box(scene, side, 0.45, midZ, 0.7, 0.9, BOUNDS.south - BOUNDS.north, 0x9ba6aa);
+  }
+  for (const side of [BOUNDS.north, BOUNDS.south]) {
+    box(scene, midX, 0.45, side, BOUNDS.east - BOUNDS.west, 0.9, 0.7, 0x9ba6aa);
+  }
 
-  const adapter: SceneHandle = {
+  for (const x of [0, EAST]) {
+    for (let z = NORTH + 13; z < SOUTH - 10; z += 8) {
+      box(scene, x, 0.014, z, 0.14, 0.02, 3.5, 0xd8d3bf);
+    }
+    for (const edge of [-1, 1]) {
+      box(scene, x + edge * (ROAD_HALF - 0.35), 0.012, midZ, 0.13, 0.01, SOUTH - NORTH - 2 * ROAD_HALF, 0xa7b1b1);
+    }
+  }
+  for (const z of [NORTH, SOUTH]) {
+    for (let x = 13; x < EAST - 10; x += 8) {
+      box(scene, x, 0.014, z, 3.5, 0.02, 0.14, 0xd8d3bf);
+    }
+    for (const edge of [-1, 1]) {
+      box(scene, midX, 0.012, z + edge * (ROAD_HALF - 0.35), EAST - 2 * ROAD_HALF, 0.01, 0.13, 0xa7b1b1);
+    }
+  }
+
+  function bay(zone: Box, signX: number, signZ: number) {
+    box(scene, zone.x, 0.025, zone.z, zone.width, 0.03, zone.depth, 0xe7b85a);
+    box(scene, zone.x, 0.04, zone.z, zone.width - 0.45, 0.03, zone.depth - 0.45, 0x4a453b);
+    const vertical = zone.depth > zone.width;
+    for (let i = -2; i <= 2; i++) {
+      box(scene, zone.x + (vertical ? 0 : i * 2.25), 0.067,
+        zone.z + (vertical ? i * 2.25 : 0), vertical ? 5.2 : 0.32, 0.026,
+        vertical ? 0.32 : 5.2, 0xe7b85a);
+    }
+    box(scene, signX, 0.95, signZ, 0.2, 1.9, 0.2, 0x9ca3a7);
+    box(scene, signX, 2.05, signZ, 0.95, 0.65, 0.95, 0xe7b85a);
+    return new Vector3(signX, 2.85, signZ);
+  }
+  const pickupLabel = bay(PICKUP, 9.3, PICKUP.z);
+  const airportLabel = bay(AIRPORT, AIRPORT.x, SOUTH - 9.7);
+
+  const passenger = new Group();
+  passenger.position.set(9.8, 0, 47.7);
+  box(passenger, 0, 0.61, 0, 0.47, 1.22, 0.4, 0x657987);
+  box(passenger, 0, 1.39, 0, 0.31, 0.34, 0.31, 0xd1c1a9);
+  scene.add(passenger);
+
+  function vehicle(color: number, shuttle: boolean) {
+    const group = new Group();
+    box(group, 0, 0.48, 0, 1.7, 0.63, shuttle ? 2.65 : 2.37, color);
+    box(group, 0, 0.99, shuttle ? 0.18 : 0.13, 1.56, shuttle ? 0.88 : 0.5, shuttle ? 2.16 : 1.25, 0x465864);
+    box(group, 0, shuttle ? 1.48 : 1.27, shuttle ? 0.18 : 0.13, 1.6, 0.12, shuttle ? 2.2 : 1.28, color);
+    for (const x of [-0.67, 0.67]) {
+      for (const z of [-0.79, 0.79]) box(group, x, 0.2, z, 0.39, 0.4, 0.46, 0x25282a);
+      box(group, x, 0.6, shuttle ? 1.34 : 1.20, 0.21, 0.14, 0.07, 0xb65446);
+    }
+    scene.add(group);
+    return group;
+  }
+  const van = vehicle(0xe0ddd0, true);
+  const cars = Array.from({ length: MAX_CARS }, (_, i) => vehicle([0x9b6658, 0x5c7586, 0x818388][i % 3]!, false));
+
+  const projected = new Vector3();
+  function labelPosition(anchor: Vector3) {
+    if (camera.position.distanceToSquared(anchor) > 75 ** 2) return null;
+    projected.copy(anchor).project(camera);
+    if (projected.z < -1 || projected.z > 1 || Math.abs(projected.x) > 0.87 || Math.abs(projected.y) > 0.83) return null;
+    return { x: (projected.x + 1) * 50, y: (1 - projected.y) * 50 };
+  }
+
+  return {
     scene,
     camera,
-    setCamera(nextCamera) {
-      adapter.camera = nextCamera;
+    resize(width: number, height: number) {
+      camera.aspect = width / Math.max(1, height);
+      camera.fov = clamp(2 * Math.atan(Math.tan(23 * Math.PI / 180) / Math.min(1, camera.aspect)) * 180 / Math.PI, 46, 83);
+      camera.updateProjectionMatrix();
     },
-    sync(state) {
-      for (const [id, mesh] of players) {
-        if (state.players[id]) continue;
-        scene.remove(mesh);
-        mesh.geometry.dispose();
-        players.delete(id);
-      }
-      for (const player of Object.values(state.players)) {
-        let mesh = players.get(player.id);
-        if (!mesh) {
-          mesh = new Mesh(new CapsuleGeometry(0.4, 1, 4, 8), playerMaterial);
-          mesh.userData.entityId = player.id;
-          players.set(player.id, mesh);
-          scene.add(mesh);
+    sync(state: RunState, tuning: Tuning) {
+      const { x, z, yaw } = state.van;
+      van.position.set(x, 0, z);
+      van.rotation.y = -yaw;
+      const traffic = trafficPoses(state, tuning);
+      for (const [i, mesh] of cars.entries()) {
+        const car = traffic[i];
+        mesh.visible = !!car;
+        if (car) {
+          mesh.position.set(car.x, 0, car.z);
+          mesh.rotation.y = -car.yaw;
         }
-        mesh.position.fromArray(player.position);
       }
-    },
-    pick(nx, ny) {
-      raycaster.setFromCamera(new Vector2(nx * 2 - 1, 1 - ny * 2), adapter.camera);
-      return raycaster.intersectObjects(scene.children, true).flatMap(({ object }) => {
-        let target: typeof object | null = object;
-        while (target && typeof target.userData.entityId !== 'string') target = target.parent;
-        return target ? [{ id: String(target.userData.entityId), kind: 'entity' as const }] : [];
-      });
-    },
-    screenToWorld(nx, ny) {
-      adapter.camera.updateMatrixWorld();
-      raycaster.setFromCamera(new Vector2(nx * 2 - 1, 1 - ny * 2), adapter.camera);
-      return raycaster.ray.intersectPlane(ground, groundPoint) ? groundPoint.toArray() : null;
-    },
-    worldToScreen(id) {
-      let object = players.get(id);
-      if (!object)
-        scene.traverse((candidate) => {
-          if (!object && candidate.userData.entityId === id) object = candidate as Mesh;
-        });
-      if (!object) return null;
-      object.getWorldPosition(projectedPosition).project(adapter.camera);
-      if (projectedPosition.z < -1 || projectedPosition.z > 1) return null;
-      return { x: (projectedPosition.x + 1) / 2, y: (1 - projectedPosition.y) / 2 };
-    },
-    resize(width, height) {
-      if (width <= 0 || height <= 0) return;
-      if (adapter.camera instanceof PerspectiveCamera) {
-        adapter.camera.aspect = width / height;
-        adapter.camera.updateProjectionMatrix();
-      }
+      passenger.visible = state.phase === 'ready' || state.phase === 'pickup';
+      // The camera rides behind the van. Its pose has no impact or speed effects.
+      const sin = Math.sin(yaw);
+      const cos = Math.cos(yaw);
+      camera.position.set(x - sin * 9, 5.2, z + cos * 9);
+      camera.lookAt(x + sin * 6, 0.75, z - cos * 6);
+      camera.updateMatrixWorld();
+      return {
+        pickup: passenger.visible ? labelPosition(pickupLabel) : null,
+        airport: state.phase === 'airport' || state.phase === 'complete' ? labelPosition(airportLabel) : null,
+      };
     },
     dispose() {
-      floor.geometry.dispose();
-      for (const wall of walls) wall.geometry.dispose();
-      for (const mesh of players.values()) mesh.geometry.dispose();
-      floorMaterial.dispose();
-      wallMaterial.dispose();
-      playerMaterial.dispose();
-      players.clear();
+      geometry.dispose();
+      for (const material of materials.values()) material.dispose();
     },
   };
-  return adapter;
 }

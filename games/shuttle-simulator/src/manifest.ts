@@ -1,66 +1,57 @@
-import type { ControlDecl, GameManifest } from '@ogm/contracts';
-import { paintedSceneryControls, sceneryPalette } from '@gm/sdk/scenery';
+import type { GameManifest, RigInputMapping } from '@ogm/contracts';
 
-declare const __GM_SCENERY_PALETTE__: GameManifest['palette'] | undefined;
-declare const __GM_PAINTED_SCENERY__: boolean | undefined;
-const palette = typeof __GM_SCENERY_PALETTE__ === 'undefined' ? sceneryPalette([], []) : __GM_SCENERY_PALETTE__;
+import { controls } from './tuning.js';
 
-export const scenerySettingsControl: ControlDecl = {
-  id: 'scenery.lighting',
-  label: 'Scenery light',
-  scope: 'global',
-  path: '/globals/scenery.lighting',
-  widget: {
-    kind: 'choice',
-    options: [
-      { value: 'warm-forest', label: 'Warm forest' },
-      { value: 'night', label: 'Night' },
-      { value: 'cave', label: 'Cave' },
-    ],
+export const driveButtons = [
+  { action: 'gas', icon: 'run', label: 'Gas', behavior: 'hold' },
+  { action: 'brake', icon: 'down', label: 'Brake', behavior: 'hold' },
+] as const;
+
+export const mapping: RigInputMapping = {
+  keyboard: {
+    ArrowLeft: 'steer.left', KeyA: 'steer.left',
+    ArrowRight: 'steer.right', KeyD: 'steer.right',
+    ArrowUp: 'gas', KeyW: 'gas',
+    ArrowDown: 'brake', KeyS: 'brake',
+    KeyP: 'pause', KeyR: 'restart',
   },
-  default: 'warm-forest',
+  gamepad: { steer: 'leftStick', gas: 'south', brake: 'west' },
+  touch: 'stick',
+  pointerLock: false,
 };
 
-export const sceneryTerrainControl: ControlDecl = {
-  id: 'scenery.terrain',
-  label: 'Scenery terrain',
-  scope: 'global',
-  path: '/globals/scenery.terrain',
-  widget: { kind: 'custom', renderer: 'game-overlay', id: 'scenery-terrain' },
-  default: [],
-};
-
-/* Read by the game and by vite.config.ts, which writes it to dist/manifest.json for publishing. */
 export const manifest: GameManifest = {
-  id: 'game-3d',
+  id: 'shuttle-simulator',
   sdk: '*',
   title: 'Shuttle Simulator',
   inputs: {
-    actions: { move: 'stick', jump: 'button' },
+    actions: { steer: 'stick', gas: 'button', brake: 'button', pause: 'button', restart: 'button' },
     controls: {
-      gameplay: {
-        layout: 'stick',
-        stick: 'move',
-        buttons: [{ action: 'jump', icon: 'jump', label: 'Jump', behavior: 'tap' }],
-      },
+      gameplay: { layout: 'stick', stick: 'steer', stickMode: 'fixed', buttons: [...driveButtons] },
     },
   },
-  presentation: { orientation: 'landscape', minLogical: { w: 640, h: 360 }, fit: 'responsive' },
-  view: 'fixed',
+  controlBindings: mapping.keyboard,
+  presentation: { orientation: 'any', minLogical: { w: 320, h: 320 }, fit: 'responsive' },
+  view: 'follow',
   dimension: '3d',
-  capabilities: ['editor.project', 'scenery'],
-  controls: [
-    scenerySettingsControl,
-    sceneryTerrainControl,
-    ...(typeof __GM_PAINTED_SCENERY__ !== 'undefined' && __GM_PAINTED_SCENERY__ ? paintedSceneryControls : []),
-  ],
-  palette,
-  tools: ['select', 'place'],
-  gizmos: {
-    spawn: ['translate'],
-    ...Object.fromEntries(palette.items.map((item) => [item.prefab, ['translate', 'rotateYaw']])),
-  },
-  grid: { size: 1, units: 'm' },
-  saves: true,
+  capabilities: [],
+  controls,
+  editorPanels: [{ id: 'tuning', controls: controls.map(({ id }) => id) }],
+  editorCategories: [{
+    id: 'drive',
+    label: 'Drive',
+    icon: 'sliders',
+    subcategories: [
+      { kind: 'controls', id: 'handling', label: 'Van handling',
+        controls: controls.filter(({ id }) => id.startsWith('van.')).map(({ id }) => id) },
+      { kind: 'controls', id: 'traffic', label: 'Traffic',
+        controls: controls.filter(({ id }) => id.startsWith('traffic.')).map(({ id }) => id) },
+    ],
+  }],
+  palette: { categories: [], items: [] },
+  tools: [],
+  gizmos: {},
+  saves: false,
+  deterministic: true,
   overrides: { aliases: {}, retired: [] },
 };

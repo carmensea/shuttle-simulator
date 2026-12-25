@@ -1,267 +1,200 @@
-import type { ActionValue, HostApi, Viewport } from '@ogm/contracts';
-import { SeededRng, type Runtime, type StepListener } from '@gm/sdk/core';
-import { readdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { SeededRng } from '@gm/sdk/core';
+import type { ActionFrame, HostApi } from '@ogm/contracts';
+import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_DESIGN, createGame, type GameSave, type LevelDesign } from '../src/game.js';
+import { AIRPORT, EAST, LANE, NORTH, PICKUP, SOUTH, clamp, distance, hitsCity, type Point } from '../src/city.js';
+import { createGame } from '../src/game.js';
+import { createRun, stepRun, trafficPoses, type DriveInput, type RunState } from '../src/sim.js';
+import { DEFAULT_DESIGN, levelDesignSchema } from '../src/tuning.js';
 
-class TestHost {
-  readonly capabilities = new Set<string>();
-  readonly rng = new SeededRng(1);
-  readonly inputs = new Map<string, Set<(value: ActionValue) => void>>();
+const tuning = DEFAULT_DESIGN.globals;
+const emptyRoad = { ...tuning, 'traffic.count': 0 };
+const gas = { gas: true, brake: false, steer: 0 };
+const brake = { gas: false, brake: true, steer: 0 };
+const coast = { gas: false, brake: false, steer: 0 };
+const hold = (state: RunState, input: DriveInput, ticks: number, knobs = emptyRoad) => {
+  for (let i = 0; i < ticks; i++) stepRun(state, input, knobs);
+};
 
-  readonly input: HostApi['input'] = {
-    on: (action, callback) => {
-      const listeners = this.inputs.get(action) ?? new Set();
-      listeners.add(callback);
-      this.inputs.set(action, listeners);
-      return () => listeners.delete(callback);
-    },
-  };
-
-  readonly viewport: HostApi['viewport'] = {
-    onChange: () => () => undefined,
-    current: () =>
-      ({
-        w: 640,
-        h: 360,
-        dpr: 1,
-        orientation: 'landscape',
-        safe: { top: 0, right: 0, bottom: 0, left: 0 },
-      }) satisfies Viewport,
-  };
-
-  readonly events: HostApi['events'] = { emit() {} };
-  readonly haptics: HostApi['haptics'] = { pulse() {} };
-  readonly settings: HostApi['settings'] = {
-    onChange: () => () => undefined,
-  };
-  readonly test: HostApi['test'] = { register() {} };
-
-  dispatch(action: string, value: ActionValue) {
-    for (const listener of this.inputs.get(action) ?? []) listener(value);
-  }
-
-  listenerCount() {
-    return [...this.inputs.values()].reduce((count, listeners) => count + listeners.size, 0);
-  }
+function turnToward(state: RunState, target: Point) {
+  const { van } = state;
+  const desired = Math.atan2(target.x - van.x, van.z - target.z);
+  const error = Math.atan2(Math.sin(desired - van.yaw), Math.cos(desired - van.yaw));
+  return clamp(error * 2.2, -1, 1);
 }
 
-function stepRuntime() {
-  const listeners = new Set<StepListener>();
-  const runtime = {
-    onStep(callback: StepListener) {
-      listeners.add(callback);
-      return () => {
-        listeners.delete(callback);
-      };
-    },
-  } as unknown as Runtime<LevelDesign, GameSave>;
-  return {
-    runtime,
-    advance(count = 1) {
-      for (let tick = 0; tick < count; tick += 1) {
-        for (const listener of listeners) listener(1 / 60, []);
+function scriptedRun(seed: number) {
+  const state = createRun(seed);
+  const course = [
+    { x: LANE, z: PICKUP.z, stop: true, pace: 15 },
+    { x: LANE, z: NORTH + 10, pace: 16.5 },
+    { x: 8, z: NORTH + LANE, pace: 9 },
+    { x: EAST - 10, z: NORTH + LANE, pace: 16.5 },
+    { x: EAST - LANE, z: NORTH + 8, pace: 9 },
+    { x: EAST - LANE, z: SOUTH - 10, pace: 16.5 },
+    { x: EAST - 8, z: SOUTH - LANE, pace: 9 },
+    { x: AIRPORT.x, z: SOUTH - LANE, stop: true, pace: 16.5 },
+  ];
+  let waypoint = 0;
+  let passing = 0;
+
+  for (let tick = 0; tick < 90 * 60; tick++) {
+    const goal = course[waypoint]!;
+    const { van } = state;
+    const gap = distance(van, goal);
+    if (!goal.stop && gap < 4.5) waypoint++;
+    if (waypoint === 0 && state.phase === 'airport') waypoint++;
+    if (state.phase === 'complete') return state;
+
+    const remaining = distance(van, course[waypoint]!);
+    const target = course[waypoint]!;
+    const slowFor = target.stop ? 0 : target.pace;
+    const speed = Math.min(target.pace, Math.sqrt(slowFor ** 2 + 2 * 7 * Math.max(0, remaining - 1.5)));
+    const dx = target.x - van.x;
+    const dz = target.z - van.z;
+    const aim = { ...target };
+    if (!target.stop && target.pace > 10 && remaining > 18) {
+      const cos = Math.cos(van.yaw);
+      const sin = Math.sin(van.yaw);
+      const trafficAhead = trafficPoses(state, tuning).some((car) => {
+        const x = car.x - van.x;
+        const z = car.z - van.z;
+        return x * sin - z * cos > 0 && x * sin - z * cos < 26 &&
+          Math.abs(x * cos + z * sin) < 3 && Math.cos(car.yaw - van.yaw) > 0;
+      });
+      if (trafficAhead) passing = 110;
+      if (passing > 0) {
+        // Aim to the oncoming side of the centre line until clear of the slower car.
+        aim.x = van.x + (dx / remaining) * 15 + (dz / remaining) * 6.5;
+        aim.z = van.z + (dz / remaining) * 15 - (dx / remaining) * 6.5;
       }
-    },
-  };
+    } else passing = 0;
+    if (passing > 0) passing--;
+    stepRun(state, {
+      steer: turnToward(state, aim),
+      gas: van.speed < speed - 0.2,
+      brake: van.speed > speed + 0.3,
+    }, tuning);
+  }
+  return state;
 }
 
-async function mount() {
-  const controller = createGame();
-  const host = new TestHost();
-  const instance = await controller.module.mount(host, structuredClone(DEFAULT_DESIGN));
-  return { controller, host, instance };
-}
-
-function typescriptFiles(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = resolve(directory, entry.name);
-    if (entry.isDirectory()) return typescriptFiles(path);
-    return entry.name.endsWith('.ts') ? [path] : [];
-  });
-}
-
-describe('game-3d simulation', () => {
-  it('passes the selected entity to the projection adapter', async () => {
-    const { controller, instance } = await mount();
-    const screenToWorld = vi.fn(() => [1, 2, 3] as [number, number, number]);
-    controller.attachScene({ pick: () => [], screenToWorld, worldToScreen: () => null });
-    instance.setSelection?.(['e_01K8ZTEMP00000000000000001']);
-    expect(instance.screenToWorld?.(0.2, 0.3)).toEqual([1, 2, 3]);
-    expect(screenToWorld).toHaveBeenCalledWith(0.2, 0.3, 'e_01K8ZTEMP00000000000000001', undefined);
-  });
-  it('notifies scenery listeners and protects the play area', async () => {
-    const { controller, instance } = await mount();
-    const seen: LevelDesign[] = [];
-    const unsubscribe = controller.onDesignChange((design) => seen.push(design));
-    const next = controller.module.designSchema.parse({
-      ...DEFAULT_DESIGN,
-      globals: { ...DEFAULT_DESIGN.globals, 'scenery.settings': { lighting: 'night' } },
+describe('fixed-step shuttle run', () => {
+  it('lets a scripted driver pick up, navigate moving traffic and finish in the target time', () => {
+    const run = scriptedRun(1);
+    expect(run, JSON.stringify({ van: run.van, crashes: run.crashes, leg: run.leg })).toMatchObject({
+      phase: 'complete', leg: 3, bestTicks: run.elapsedTicks,
     });
-    instance.applyDesign(next, []);
-    expect(seen[0]?.globals).toHaveProperty('scenery.settings');
-    expect(instance.validatePlacement?.('scenery:tree', { position: [8, 0, 0] }).ok).toBe(false);
-    controller.setSceneryAssetValidator((asset) => asset === 'tree');
-    expect(instance.validatePlacement?.('scenery:tree', { position: [0, 0, 0] }).ok).toBe(false);
-    expect(instance.validatePlacement?.('scenery:tree', { position: [8, 0, 0] }).ok).toBe(true);
-    instance.applyDesign(
-      controller.module.designSchema.parse({
-        ...next,
-        globals: { ...next.globals, 'scenery.backdrop': { assetId: 'forest' } },
-      }),
-      [],
-    );
-    expect(instance.validatePlacement?.('scenery:tree', { position: [0, 0, 0] }).ok).toBe(false);
-    controller.setSceneryImageValidator((asset) => asset === 'tree');
-    expect(instance.validatePlacement?.('scenery:tree', { position: [0, 0, 0] }).ok).toBe(true);
-    unsubscribe();
+    expect(run.elapsedTicks / 60).toBeGreaterThanOrEqual(60);
+    expect(run.elapsedTicks / 60).toBeLessThanOrEqual(90);
+    expect(run.crashes).toBeLessThanOrEqual(3);
+    expect(scriptedRun(1)).toEqual(run);
   });
 
-  it('accepts editor-created spawn points and uses their moved position', async () => {
-    const { controller, instance } = await mount();
-    const design = structuredClone(DEFAULT_DESIGN);
-    const id = 'e_01K8ZTEMP00000000000000003';
-    const edited = {
-      ...design,
-      entities: {
-        ...design.entities,
-        [id]: { id, prefab: 'spawn', level: 'fixed', origin: 'creator', props: { pose: { position: [2, 0, -1] } } },
-      },
-    };
-    const parsed = controller.module.designSchema.safeParse(edited);
-    expect(parsed.success).toBe(true);
-    if (!parsed.success) return;
-    instance.applyDesign(parsed.data, []);
-    expect(controller.position(id)).toEqual([2, 0, -1]);
-    const moved = structuredClone(parsed.data);
-    const movedSpawn = moved.entities[id]!;
-    if (movedSpawn.prefab !== 'spawn') throw new Error('expected spawn');
-    movedSpawn.props.pose!.position = [-2, 0, 1];
-    const movedDesign = controller.module.designSchema.parse(moved);
-    instance.applyDesign(movedDesign, []);
-    expect(controller.position(id)).toEqual([-2, 0, 1]);
-    const existingId = 'spawn_01K8ZTEMP00000000000000001';
-    const existing = moved.entities[existingId]!;
-    existing.props.pose = { position: [1, 0, 2] };
-    instance.applyDesign(controller.module.designSchema.parse(moved), []);
-    expect(controller.position(existingId)).toEqual([1, 0, 2]);
-    delete moved.entities[id];
-    instance.applyDesign(controller.module.designSchema.parse(moved), []);
-    expect(controller.position(id)).toBeUndefined();
-  });
-  it('does not read ambient random values or wall-clock time', () => {
-    const forbidden = new RegExp(['Math', 'random|Date', 'now'].join('\\.'));
-    const offenders = typescriptFiles(resolve('src')).filter((path) => forbidden.test(readFileSync(path, 'utf8')));
-
-    expect(offenders).toEqual([]);
+  it('starts on gas, builds speed, brakes, waits before reversing and steers backwards', () => {
+    const run = createRun(1);
+    hold(run, brake, 60);
+    expect(run.elapsedTicks).toBe(0);
+    hold(run, gas, 80);
+    expect(run.van.speed).toBeGreaterThan(4);
+    const beforeBrake = run.van.z;
+    hold(run, brake, 45);
+    expect(run.van.speed).toBe(0);
+    expect(run.van.z).toBeLessThan(beforeBrake);
+    hold(run, { ...brake, steer: 1 }, 45);
+    expect(run.van.speed).toBeLessThan(0);
+    expect(run.van.yaw).toBeLessThan(0);
   });
 
-  it('mounts and advances deterministically for 3,600 input steps', async () => {
-    const { controller, host, instance } = await mount();
-    const steps = stepRuntime();
-    await controller.attachPhysics(steps.runtime);
+  it('requires stopping at pick-up and visiting it before the airport can finish a run', () => {
+    const run = createRun(1);
+    hold(run, gas, 60);
+    Object.assign(run.van, AIRPORT, { speed: 0 });
+    hold(run, coast, 1);
+    expect(run.phase).toBe('pickup');
+    Object.assign(run.van, PICKUP, { speed: 5 });
+    hold(run, coast, 1);
+    expect(run.phase).toBe('pickup');
+    run.van.speed = 0;
+    hold(run, coast, 1);
+    expect(run.phase).toBe('airport');
+    Object.assign(run.van, AIRPORT, { speed: 0 });
+    hold(run, coast, 1);
+    expect(run.phase).toBe('complete');
+    const finished = structuredClone(run);
+    hold(run, gas, 60);
+    expect(run).toEqual(finished);
+  });
 
-    for (let tick = 0; tick < 3_600; tick += 1) {
-      host.dispatch('move', { x: 1, y: 0 });
-      steps.advance();
-    }
+  it('counts one wall contact and can back away without resetting', () => {
+    const run = createRun(1);
+    hold(run, gas, 60);
+    run.van.yaw = Math.PI / 2;
+    hold(run, gas, 220);
+    expect(run.crashes).toBe(1);
+    expect(run.van.speed).toBe(0);
+    expect(hitsCity(run.van)).toBe(false);
+    const crashX = run.van.x;
+    hold(run, brake, 110);
+    expect(run.van.x).toBeLessThan(crashX - 2);
+    expect(run.crashContact).toBe(false);
+    expect(run.crashes).toBe(1);
+  });
+
+  it('loses speed on contact with a moving car and can drive again', () => {
+    const run = createRun(1);
+    const traffic = { ...tuning, 'traffic.count': 1, 'traffic.variation': 0 };
+    run.traffic[0]!.progress = 100;
+    const car = trafficPoses(run, traffic)[0]!;
+    run.phase = 'pickup';
+    Object.assign(run.van, { x: car.x, z: car.z + 2.83, speed: 14 });
+    hold(run, coast, 1, traffic);
+    expect(run.crashes).toBe(1);
+    expect(run.van.speed).toBeCloseTo(3.49, 2);
+    hold(run, gas, 40, traffic);
+    expect(run.van.speed).toBeGreaterThan(3.49);
+    expect(run.crashes).toBe(1);
+  });
+
+  it('keeps traffic deterministic and applies tuning to active cars and van speed', () => {
+    const a = createRun(23);
+    const b = createRun(23);
+    const spawn = trafficPoses(a, tuning);
+    expect(trafficPoses(b, tuning)).toEqual(spawn);
+    expect(trafficPoses(createRun(24), tuning)).not.toEqual(spawn);
+    hold(a, gas, 140, { ...tuning, 'traffic.count': 1, 'van.topspeed': 10 });
+    hold(b, gas, 140, tuning);
+    expect(a.van.speed).toBe(10);
+    expect(b.van.speed).toBeGreaterThan(a.van.speed);
+    expect(trafficPoses(a, { ...tuning, 'traffic.count': 1 })).toHaveLength(1);
+    expect(trafficPoses(a, tuning)).not.toEqual(spawn);
+  });
+});
+
+describe('SDK game module', () => {
+  it('applies tuning live, suspends the run, and restarts with the best time and seed', async () => {
+    const game = createGame();
+    const host = { rng: new SeededRng(42) } as unknown as HostApi;
+    const instance = await game.module.mount(host, DEFAULT_DESIGN);
+    const step = (actions: ActionFrame['actions']) => game.step({ tick: 0, playerIndex: 0, source: 'keyboard', actions });
+    expect(instance.applyDesign(levelDesignSchema.parse({ globals: { 'van.topspeed': 10 } }), [])).toBe('live');
+    expect(game.tuning()['van.topspeed']).toBe(10);
+    step({ gas: true });
+    step({ pause: true });
+    step({ pause: true, gas: true });
+    expect(game.state().paused).toBe(true);
+    expect(game.state().run.elapsedTicks).toBe(1);
+    step({});
+    step({ pause: true });
+    step({ gas: true });
+    expect(game.state().run.elapsedTicks).toBe(2);
 
     const save = instance.serialize();
-    expect(save.data.tick).toBe(3_600);
-    expect(save.data.players.player_0?.position[0]).toBeCloseTo(5.5, 6);
-    instance.dispose();
-  });
-
-  it('round-trips serialized state through restore', async () => {
-    const { host, instance } = await mount();
-    host.dispatch('move', { x: 0.5, y: -0.25 });
-    const saved = instance.serialize();
-    host.dispatch('move', { x: -1, y: 1 });
-
-    instance.restore(saved);
-
-    expect(instance.serialize()).toEqual(saved);
-  });
-
-  it('applies speed live and requests a scene restart for level size', async () => {
-    const { instance } = await mount();
-
-    expect(
-      instance.applyDesign({ ...structuredClone(DEFAULT_DESIGN), globals: { 'player.speed': 8, 'level.size': 12 } }, [
-        { op: 'replace', path: ['globals', 'player.speed'], value: 8 },
-      ]),
-    ).toBe('live');
-    expect(
-      instance.applyDesign({ ...structuredClone(DEFAULT_DESIGN), globals: { 'player.speed': 8, 'level.size': 20 } }, [
-        { op: 'replace', path: ['globals', 'level.size'], value: 20 },
-      ]),
-    ).toBe('restart-scene');
-  });
-
-  it('produces identical text state across two mounts', async () => {
-    const first = await mount();
-    const second = await mount();
-
-    for (let tick = 0; tick < 600; tick += 1) {
-      const input = { x: tick % 2 === 0 ? 1 : -0.5, y: 0.25 };
-      first.host.dispatch('move', input);
-      second.host.dispatch('move', input);
-    }
-
-    expect(first.instance.serialize()).toEqual(second.instance.serialize());
-  });
-
-  it('spawns network players at stable design spawns and validates bounds', async () => {
-    const { controller, instance } = await mount();
-
-    instance.net.spawn(1, 'remote-player');
-
-    expect(controller.state().players['remote-player']?.position).toEqual([3, 1, 0]);
-    expect(instance.validatePlacement?.('spawn', { position: [5, 0, 5] })).toEqual({ ok: true });
-    expect(instance.validatePlacement?.('spawn', { position: [99, 0, 0] })).toEqual({
-      ok: false,
-      reason: 'outside level bounds',
-    });
-  });
-
-  it('steps jump motion on the fixed clock and lands on the floor', async () => {
-    const { controller, host, instance } = await mount();
-    const steps = stepRuntime();
-    await controller.attachPhysics(steps.runtime);
-
-    host.dispatch('jump', true);
-    steps.advance(30);
-    expect(controller.state().players.player_0?.position[1]).toBeGreaterThan(1);
-
-    steps.advance(120);
-    expect(controller.state().players.player_0?.position[1]).toBe(1);
-    instance.dispose();
-  });
-
-  it('restores the initial physics world for a pre-physics keyframe', async () => {
-    const { controller, instance } = await mount();
-    const initialSave = instance.serialize();
-    const steps = stepRuntime();
-    const physics = await controller.attachPhysics(steps.runtime);
-    const transient = physics.world.createRigidBody(physics.rapier.RigidBodyDesc.dynamic().setTranslation(0, 5, 0));
-    const handle = transient.handle;
-    steps.advance();
-
-    instance.restore(initialSave);
-
-    expect(physics.world.getRigidBody(handle)).toBeNull();
-    expect(controller.state().physics).toBeUndefined();
-    instance.dispose();
-  });
-
-  it('removes host input listeners when disposed', async () => {
-    const { host, instance } = await mount();
-
-    expect(host.listenerCount()).toBe(2);
-    instance.dispose();
-
-    expect(host.listenerCount()).toBe(0);
+    save.data.run.bestTicks = 3910;
+    instance.restore(save);
+    step({ restart: true });
+    expect(game.state().run).toEqual(createRun(42, 3910));
+    step({ restart: true, gas: true });
+    expect(game.state().run.elapsedTicks).toBe(1);
   });
 });

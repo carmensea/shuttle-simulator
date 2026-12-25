@@ -3,13 +3,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { StrictDesignDocSchema } from '@ogm/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_DESIGN } from '../src/game.js';
+import { DEFAULT_DESIGN } from '../src/tuning.js';
 
 /* Every new game starts from this template, so the API (which parses designs with the contracts schema) must accept it. */
 const designDir = new URL('../design/', import.meta.url);
 const designFiles = readdirSync(designDir).filter((name) => name.endsWith('.json'));
 
-describe('template design files match the contracts design schema', () => {
+describe('shuttle design files match the contracts design schema', () => {
   it('has at least one design file', () => {
     expect(designFiles.length).toBeGreaterThan(0);
   });
