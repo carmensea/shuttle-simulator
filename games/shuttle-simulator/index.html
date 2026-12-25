@@ -8,39 +8,40 @@
   </head>
   <body>
     <main>
-      <canvas id="game" data-gm-play-area tabindex="0" aria-label="Shuttle driving area" aria-describedby="controls-help"></canvas>
+      <canvas id="game" data-gm-play-area tabindex="0" aria-label="Shuttle driving area" aria-describedby="hint"></canvas>
       <section id="hud" aria-label="Shuttle progress">
         <h1 id="goal">Starting shuttle simulator…</h1>
         <p id="hint"></p>
-        <p id="light-ahead" role="status" aria-atomic="true"></p>
-        <dl class="stats">
-          <div><dt>Time</dt><dd id="time" aria-live="off">9:00 AM</dd></div>
-          <div><dt>Crashes</dt><dd id="crashes">0</dd></div>
-          <div><dt>Speed</dt><dd id="speed">0 km/h</dd></div>
-          <div>
-            <dt>Week <span id="week-number"></span><span class="sr-only"> airport passenger</span> quota</dt>
-            <dd id="week-progress"></dd>
-          </div>
-          <div><dt>Cash<span class="sr-only"> balance</span></dt><dd id="cash"></dd></div>
-          <div id="debt" hidden><dt>Owed</dt><dd id="owed"></dd></div>
-        </dl>
+        <div class="hud-status">
+          <p id="on-board" role="status" aria-atomic="true">On board 0</p>
+          <p id="light-ahead" role="status" aria-atomic="true"></p>
+        </div>
+        <div class="hud-stats">
+          <dl class="stats">
+            <div><dt>Time</dt><dd id="time" aria-live="off">9:00 AM</dd></div>
+            <div><dt>Crashes</dt><dd id="crashes">0</dd></div>
+            <div><dt>Speed</dt><dd id="speed">0 km/h</dd></div>
+            <div>
+              <dt>Week <span id="week-number"></span><span class="sr-only"> airport passenger</span> quota</dt>
+              <dd id="week-progress"></dd>
+            </div>
+            <div><dt>Cash<span class="sr-only"> balance</span></dt><dd id="cash"></dd></div>
+            <div id="debt" hidden><dt>Owed</dt><dd id="owed"></dd></div>
+          </dl>
+          <p id="impact" hidden aria-hidden="true"></p>
+        </div>
         <div class="run-actions">
           <button id="pause" type="button" disabled>Pause</button>
           <button id="restart" type="button" disabled>Restart day</button>
+          <button id="help" type="button" aria-haspopup="dialog" aria-controls="work-menu" disabled>Help</button>
         </div>
-        <p id="controls-help">
-          <span class="touch-help">Touch the lower-left area and drag the floating joystick. Up cruises, down slows and backs up, and sideways steers.</span>
-          <span class="desktop-directions">Up cruises, Down slows and backs up, Left and Right steer.</span>
-          Hold Gas to speed up or Brake to stop. Release the driving controls to coast. Choose a ride, then follow the bay signs. The shift runs from 9 AM to 5 PM. The clock advances in 15-minute steps and stops in menus. Take 200 passengers to the airport in five days to earn one $500 payment. Missing the quota ends the run. Hotel drop-offs pay $15 per passenger. Brake before the white line at a red light. The top lamp is red, the middle lamp is amber, and the bottom lamp is green. Crossing on red costs a ticket. Amber is free. Crashes cost money to repair. Unpaid charges are due with the living bill. Restart day keeps earlier days.
-          <span class="desk-help">
-            <span>Keyboard · Arrows or WASD. Shift for Gas, Space to brake, P to pause, R to restart the day. Use arrows or Tab and Enter in menus.</span>
-            <span>Controller · D-pad or left stick. South button or right trigger for Gas. East button or left trigger to brake. Start to pause. Use the D-pad or left stick and south button in menus.</span>
-          </span>
-        </p>
       </section>
 
+      <canvas id="route-map" width="224" height="256" role="img" aria-label="Route map" aria-describedby="hint">
+        The route directions are given in the shuttle progress panel.
+      </canvas>
+
       <span id="announcement" class="sr-only" role="status" aria-atomic="true"></span>
-      <span id="impact" class="badge impact" hidden aria-hidden="true"></span>
       <span id="charge-announcement" class="sr-only" role="status" aria-atomic="true"></span>
       <span id="pickup-label" class="badge marker" hidden aria-hidden="true">Pick-up</span>
       <span id="airport-label" class="badge marker" hidden aria-hidden="true">Airport</span>
@@ -51,6 +52,29 @@
         <h1 id="menu-title"></h1>
         <p id="menu-detail"></p>
         <p id="menu-progress"></p>
+        <section id="controls-help" hidden aria-label="Driving and trip instructions">
+          <h2 id="help-topic" aria-live="polite"></h2>
+          <div data-help-page="Trips and directions">
+            <p>Choose a ride and follow the painted chevrons or the directions in the HUD. On larger screens, the north-up map shows your shuttle as a triangle and the destination as a diamond.</p>
+            <p>Stop over the bay stripes to pick up and drop off. Check the On board count and the mirror. At the terminal, follow the return lane to the city loop.</p>
+          </div>
+          <div data-help-page="Keyboard and controller" hidden>
+            <p><strong>Keyboard.</strong> Up or W cruises, Down or S slows and reverses, and Left/Right or A/D steer. Shift is Gas, Space is Brake, P pauses, and R restarts the day.</p>
+            <p><strong>Controller.</strong> Use the D-pad or left stick. Hold the south button or right trigger for Gas, and the east button or left trigger for Brake. Press Start to pause.</p>
+          </div>
+          <div data-help-page="Touch and menus" hidden>
+            <p><strong>Touch.</strong> Drag the floating joystick in the lower-left area. Up cruises, down slows and reverses, and sideways steers. Hold Gas to speed up or Brake to stop. Release the driving controls to coast.</p>
+            <p>In menus, tap a button, use Tab or arrow keys and Enter, or use the controller D-pad or left stick and south button.</p>
+          </div>
+          <div data-help-page="The shift and quota" hidden>
+            <p>The shift runs from 9 AM to 5 PM and stops in menus. Deliver 200 passengers to the airport in five days to earn $500. Missing the quota ends the run.</p>
+            <p>Hotel drop-offs pay $15 per passenger. Restart day keeps earlier days.</p>
+          </div>
+          <div data-help-page="Traffic and charges" hidden>
+            <p>Brake before the white line at a red light. The top lamp is red, the middle lamp is amber, and the bottom lamp is green.</p>
+            <p>Crossing on red costs a ticket. Crashes cost money to repair. Unpaid charges are due with the living bill.</p>
+          </div>
+        </section>
         <div id="menu-choices" class="run-actions"></div>
         <p id="menu-rules" hidden></p>
         <p id="menu-status" class="sr-only" role="status" aria-atomic="true"></p>

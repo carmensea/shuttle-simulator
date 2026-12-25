@@ -5,6 +5,7 @@ import type { ActionFrame } from '@ogm/contracts';
 
 import { createGame } from './game.js';
 import { createHud } from './hud.js';
+import { currentRoute } from './navigation.js';
 import { mapping } from './manifest.js';
 import { createScene } from './scene.js';
 import { createGamepadPoller, installStandaloneHost } from './standalone.js';
@@ -112,8 +113,9 @@ async function start() {
         }
       });
       runtime.onFrame(() => {
-        const { run, paused, confirmingRestart } = game.state();
-        hud.update(run, paused, confirmingRestart, view.sync(run, game.tuning()));
+        const { run, paused, confirmingRestart, helpOpen = false } = game.state();
+        const route = currentRoute(run);
+        hud.update(run, paused, confirmingRestart, helpOpen, route, view.sync(run, game.tuning(), route));
         renderer.renderer.render(view.scene, view.camera);
         pollGamepad();
       });

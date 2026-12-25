@@ -7,6 +7,7 @@ import { controls, DEFAULT_DESIGN, levelDesignSchema, type LevelDesign } from '.
 interface GameSave {
   run: RunState;
   paused: boolean;
+  helpOpen?: boolean;
   confirmingRestart: boolean;
   pauseHeld: boolean;
   restartHeld: boolean;
@@ -76,6 +77,14 @@ export function createGame() {
       const pausePressed = pause === true && !state.pauseHeld;
       state.restartHeld = restart === true;
       state.pauseHeld = pause === true;
+      if (state.helpOpen) {
+        if (pausePressed || frame?.actions.closeHelp === true) state.helpOpen = false;
+        return;
+      }
+      if (frame?.actions.help === true && !state.confirmingRestart) {
+        state.helpOpen = true;
+        return;
+      }
       if (state.confirmingRestart) {
         if (frame?.actions.confirmRestart === true) state = newSave(state.run.seed, design);
         else if (frame?.actions.cancelRestart === true) state.confirmingRestart = false;

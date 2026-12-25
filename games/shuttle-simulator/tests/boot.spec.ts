@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
+import { FIXED_DT } from '@gm/sdk/core';
 import { expect, test, type Page } from '@playwright/test';
 import type {} from '@gm/sdk/test';
 
 const hasRoadArt = existsSync(new URL('../public/assets/kenney-road-block-kit/grass-road.glb', import.meta.url));
-const hasLocalArt = existsSync(new URL('../public/assets/shuttle-kit/minibus-blue.glb', import.meta.url));
+const hasLocalArt = existsSync(new URL('../public/assets/kenney-car-kit/van.glb', import.meta.url));
 
 async function boot(page: Page, chooseRide = true) {
   await page.goto('/?build=test');
@@ -34,9 +35,9 @@ test('boots and renders, drives from the keyboard, and can pause and restart', a
   await expect(canvas).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Day 1 · Stop at pick-up' })).toBeVisible();
   await expect(page.locator('#light-ahead')).toHaveAttribute('role', 'status');
-  await expect(page.locator('#controls-help')).toContainText('Brake before the white line at a red light.');
-  await expect(page.locator('#controls-help')).toContainText('Arrows or WASD. Shift for Gas, Space to brake, P to pause, R to restart the day.');
-  await expect(page.locator('#controls-help')).toContainText('D-pad or left stick. South button or right trigger for Gas. East button or left trigger to brake. Start to pause.');
+  await expect(page.locator('#controls-help')).toBeHidden();
+  await expect(page.locator('#on-board')).toHaveText('On board 0');
+  await expect(page.getByRole('img', { name: 'Route map' })).toHaveAccessibleDescription(/Pick-up/);
   await page.keyboard.down('ArrowUp');
   await advance(page, 1_000);
   expect(await snapshot(page)).toMatchObject({
@@ -85,6 +86,28 @@ test('boots and renders, drives from the keyboard, and can pause and restart', a
   const launchArgs = testInfo.project.use.launchOptions?.args ?? [];
   expect(rendered.backend).toMatch(launchArgs.includes('--use-angle=swiftshader') ? /SwiftShader/i : /ANGLE/i);
   expect(errors).toEqual([]);
+});
+
+test('opens Help with the keyboard, pages through it and returns focus with the clock frozen', async ({ page }) => {
+  await boot(page);
+  const help = page.getByRole('button', { name: 'Help', exact: true });
+  await help.focus();
+  await page.keyboard.press('Enter');
+  await advance(page, 17);
+  await expect(menu(page).getByRole('heading', { name: 'Help', exact: true })).toBeVisible();
+  const before = (await snapshot(page)).state.run;
+  await advance(page, 500);
+  expect((await snapshot(page)).state.run).toEqual(before);
+  const next = menu(page).getByRole('button', { name: 'Next' });
+  for (let i = 0; i < 4; i++) {
+    await expect(next).toBeFocused();
+    await page.keyboard.press('Enter');
+  }
+  await expect(page.getByText('Brake before the white line at a red light.', { exact: false })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await advance(page, 17);
+  await expect(help).toBeFocused();
+  await expect(menu(page)).toBeHidden();
 });
 
 test('drives with WASD and Shift, gives Down priority, and accepts P and R', async ({ page }) => {
@@ -201,7 +224,7 @@ for (const viewport of [
     test('shows the pick-up label clear of the HUD and lower control area', async ({ page }) => {
       test.setTimeout(90_000);
       await boot(page, false);
-      if (hasLocalArt) await expect(page.locator('html')).toHaveAttribute('data-art-models', hasRoadArt ? '13' : '11', { timeout: 30_000 });
+      if (hasLocalArt) await expect(page.locator('html')).toHaveAttribute('data-art-models', hasRoadArt ? '12' : '10', { timeout: 30_000 });
       await chooseAirport(page);
       const label = page.locator('#pickup-label');
       await expect(label).toBeInViewport({ ratio: 1 });
@@ -219,6 +242,22 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
   test.describe(`touch at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
 
+    test('opens and closes Help by touch without advancing the shift', async ({ page }) => {
+      await boot(page);
+      const help = page.getByRole('button', { name: 'Help', exact: true });
+      const before = (await snapshot(page)).state.run.elapsedTicks;
+      await help.tap();
+      await advance(page, 17);
+      await expect(menu(page).getByText('Trips and directions')).toBeVisible();
+      await expect(menu(page).getByRole('button', { name: 'Close Help' })).toBeInViewport();
+      await expect(page.locator('#preview-controls')).toBeHidden();
+      await advance(page, 500);
+      expect((await snapshot(page)).state.run.elapsedTicks).toBe(before);
+      await menu(page).getByRole('button', { name: 'Close Help' }).tap();
+      await advance(page, 17);
+      await expect(page.locator('#preview-controls')).toBeVisible();
+    });
+
     test('fits the controls and supports floating drag, Gas, Brake and release', async ({ page }) => {
       test.setTimeout(90_000);
       await boot(page);
@@ -227,7 +266,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       const stick = page.locator('[data-stick="direction"]');
       const zone = page.locator('[data-ogm-stick-zone="direction"]');
       const boxes = [];
-      for (const control of [gas, brake, stick, page.locator('#pause'), page.locator('#restart')]) {
+      for (const control of [gas, brake, stick, page.locator('#pause'), page.locator('#restart'), page.locator('#help')]) {
         await expect(control).toBeInViewport({ ratio: 1 });
         const box = (await control.boundingBox())!;
         expect(box.width).toBeGreaterThanOrEqual(44);
@@ -415,7 +454,8 @@ test('selects a hotel with the keyboard, freezes the paused clock, and announces
   await expect(clock).toHaveText('9:00 AM');
   await expect(clock).toHaveAttribute('aria-live', 'off');
   const announcement = await page.locator('#announcement').textContent();
-  await advance(page, 14_100);
+  const firstQuarterTick = Math.ceil(run.durationTicks / 32);
+  await advance(page, (firstQuarterTick - run.elapsedTicks + 1) * FIXED_DT * 1_000);
   await expect(clock).toHaveText('9:15 AM');
   await expect(page.locator('#announcement')).toHaveText(announcement!);
   const beforePause = (await snapshot(page)).state.run;
@@ -435,7 +475,7 @@ test('selects a hotel with the keyboard, freezes the paused clock, and announces
   await advance(page, 1_000);
   expect((await snapshot(page)).state.run.van).toEqual(beforePause.van);
   await page.keyboard.up('ShiftLeft');
-  await advance(page, 480_000);
+  await advance(page, 485_000);
   await expect(clock).toHaveText('5:00 PM');
   await expect(menuStatus(page)).toContainText('Day 1 complete. The shift ended at 5:00 PM.');
   await expect(menuStatus(page)).toContainText('Airport passengers 0');
@@ -476,6 +516,27 @@ test('moves and selects a ride from a controller', async ({ page }) => {
   }).toBe('hotel');
   await pad([]);
   await expect(menu(page)).toBeHidden();
+
+  await pad([9]);
+  await expect.poll(async () => {
+    await advance(page, 34);
+    return (await snapshot(page)).state.paused;
+  }).toBe(true);
+  await pad([]);
+  await expect(menu(page).getByRole('button', { name: 'Resume' })).toBeFocused();
+  for (const name of ['Restart day', 'Restart run…', 'Help']) {
+    await pad([13]);
+    await expect(menu(page).getByRole('button', { name, exact: true })).toBeFocused();
+    await pad([]);
+    await page.waitForTimeout(50);
+  }
+  await pad([0]);
+  await expect.poll(async () => {
+    await advance(page, 17);
+    return (await snapshot(page)).state.helpOpen;
+  }).toBe(true);
+  await pad([]);
+  await expect(menu(page).getByRole('heading', { name: 'Trips and directions' })).toBeVisible();
 });
 
 test('shows weekly progress and confirms a separate run reset', async ({ page }) => {
@@ -492,5 +553,5 @@ test('shows weekly progress and confirms a separate run reset', async ({ page })
   await menu(page).getByRole('button', { name: 'Confirm restart run' }).click();
   await advance(page, 17);
   await expect(requests(page)).toBeVisible();
-  await expect(menu(page).locator('#menu-progress')).toHaveText('Week 1 · Airport passengers this week: 0 of 200 · $0');
+  await expect(menu(page).locator('#menu-progress')).toHaveText('Week 1 · Airport passengers this week: 0 of 200 · $0 · On board 0');
 });

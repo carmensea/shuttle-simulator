@@ -17,7 +17,15 @@ export const NORTH = SOUTH - 8 * TILE_SIZE;
 export const BOUNDS = { west: -14, east: EAST + 14, north: NORTH - 14, south: SOUTH + 14 };
 export const START = { x: LANE, z: 90 };
 export const PICKUP = { x: 5, z: 50, width: 4.8, depth: 14 };
-export const AIRPORT = { x: 27, z: SOUTH - 5, width: 14, depth: 4.8 };
+export const airportNorthing = (offset: number) => SOUTH - 2 * LANE - offset;
+export const AIRPORT = { x: 76, z: airportNorthing(42), width: 14, depth: 5 };
+export const terminal = { x: 75, z: airportNorthing(56), width: 42, depth: 12, height: 7 };
+export const tower = { x: 101, z: airportNorthing(57), width: 5, depth: 5, height: 12 };
+export const airportRoads: readonly Box[] = [
+  { x: 94, z: airportNorthing(21), width: 20, depth: 46 },
+  { x: 57, z: airportNorthing(21), width: 20, depth: 46 },
+  { x: 75.5, z: airportNorthing(40), width: 57, depth: 15 },
+];
 export const HOTEL = { x: EAST - 5, z: -38, width: 4.8, depth: 14 };
 export const vanRadius = 1.46;
 export const carRadius = 1.33;
@@ -42,9 +50,10 @@ export const roads: Box[] = [
   ...[NORTH, SOUTH].map((z) => ({ x: EAST / 2, z, width: EAST + ROAD_HALF * 2, depth: ROAD_HALF * 2 })),
 ];
 
-export const buildings = Array.from({ length: 42 }, (_, i) => {
+const buildingGrid = Array.from({ length: 42 }, (_, i) => {
   const column = i % 6;
   const row = Math.floor(i / 6);
+  if (row >= 5 && (column === 1 || column === 2)) return null;
   return {
     x: 26 + column * 32,
     z: -101 + row * 31,
@@ -53,6 +62,8 @@ export const buildings = Array.from({ length: 42 }, (_, i) => {
     height: 6 + ((column * 3 + row * 5) % 8) * 1.5,
   };
 });
+
+export const buildings = buildingGrid.filter((block) => block !== null);
 
 export const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -70,10 +81,13 @@ export function hitsCity({ x, z }: Point, radius = vanRadius): boolean {
   // The buildings form a regular grid. Only the closest box can touch the van.
   const column = clamp(Math.round((x - 26) / 32), 0, 5);
   const row = clamp(Math.round((z + 101) / 31), 0, 6);
-  const box = buildings[row * 6 + column]!;
-  const dx = Math.max(0, Math.abs(x - box.x) - box.width / 2);
-  const dz = Math.max(0, Math.abs(z - box.z) - box.depth / 2);
-  return dx * dx + dz * dz < radius * radius;
+  const box = buildingGrid[row * 6 + column];
+  return [box, terminal, tower].some((obstacle) => {
+    if (!obstacle) return false;
+    const dx = Math.max(0, Math.abs(x - obstacle.x) - obstacle.width / 2);
+    const dz = Math.max(0, Math.abs(z - obstacle.z) - obstacle.depth / 2);
+    return dx * dx + dz * dz < radius * radius;
+  });
 }
 
 interface LaneSegment {

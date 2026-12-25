@@ -2,12 +2,14 @@ import { FIXED_DT } from '@gm/sdk/core';
 import { createMenu } from '@gm/sdk/menu';
 
 import { rideActions } from './manifest.js';
+import { routeHint, type Route } from './navigation.js';
+import { createRouteMap } from './route-map.js';
 import { lightAhead } from './signals.js';
-import { amountOwed, balance, destinationName, isDriving, routeHint, runEnded, shiftTime, weeklyPassengers, weekOutcome, type RunState } from './sim.js';
+import { amountOwed, balance, destinationName, isDriving, onBoard, runEnded, shiftTime, weeklyPassengers, weekOutcome, type RunState } from './sim.js';
 import { AIRPORT_QUOTA, WEEK_BONUS } from './tuning.js';
 
 type Marker = { x: number; y: number } | null;
-export type Command = 'pause' | 'restart' | 'nextDay' | 'restartRun' | 'confirmRestart' | 'cancelRestart' | typeof rideActions[number];
+export type Command = 'help' | 'closeHelp' | 'pause' | 'restart' | 'nextDay' | 'restartRun' | 'confirmRestart' | 'cancelRestart' | typeof rideActions[number];
 
 function summary(run: RunState) {
   return `Airport passengers ${run.airportPeople} · Hotel pay $${run.hotelMoney} · Trips ${run.trips} · Crashes ${run.crashes} · Repairs $${run.repairTotal}`;
@@ -18,6 +20,12 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const pause = get<HTMLButtonElement>('pause');
   const restart = get<HTMLButtonElement>('restart');
+  const help = get<HTMLButtonElement>('help');
+  const helpContent = get('controls-help');
+  const helpTopic = get('help-topic');
+  const helpPages = [...helpContent.querySelectorAll<HTMLElement>('[data-help-page]')];
+  const board = get('on-board');
+  const map = createRouteMap(get<HTMLCanvasElement>('route-map'));
   const runActions = pause.parentElement!;
   const goal = get('goal');
   const hint = get('hint');
@@ -41,6 +49,7 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
   const rules = get('menu-rules');
 
   pause.addEventListener('click', () => command('pause'), { signal: abort.signal });
+  help.addEventListener('click', () => command('help'), { signal: abort.signal });
   restart.addEventListener('click', () => command('restart'), { signal: abort.signal });
   let menu: ReturnType<typeof createMenu> | undefined;
   dialog.addEventListener('focusin', (event) => {
@@ -64,31 +73,36 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
     if (element.textContent !== value) element.textContent = value;
   }
 
-  function showScreen(run: RunState, paused: boolean, confirmingRestart: boolean) {
-    const nextScreen = confirmingRestart ? 'confirmRestart' : paused ? 'pause' : run.phase;
+  function showScreen(run: RunState, paused: boolean, confirmingRestart: boolean, helpOpen: boolean) {
+    const nextScreen = helpOpen ? 'help' : confirmingRestart ? 'confirmRestart' : paused ? 'pause' : run.phase;
     if (screen === nextScreen && shownRun === run) return false;
     const wasOpen = dialog.open;
+    const returningFromHelp = screen === 'help' && !helpOpen;
     screen = nextScreen;
     shownRun = run;
     menu?.dispose();
     menu = undefined;
-    const open = confirmingRestart || paused || run.phase === 'requests' || run.phase === 'complete';
+    const open = helpOpen || confirmingRestart || paused || run.phase === 'requests' || run.phase === 'complete';
     if (!open) {
       if (wasOpen) {
         dialog.close();
         setMenuOpen(false);
+        if (returningFromHelp) help.focus();
       }
       return true;
     }
 
-    const add = (label: string, action: Command) => {
+    const add = (label: string, action: Command | (() => void)) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = label;
-      button.onclick = () => command(action);
+      if (typeof action === 'string') button.dataset.action = action;
+      button.onclick = typeof action === 'string' ? () => command(action) : action;
       choices.append(button);
+      return button;
     };
     choices.replaceChildren();
+    helpContent.hidden = !helpOpen;
     const showRules = nextScreen === 'requests' && !run.elapsedTicks && run.day === 1;
     set(rules, showRules
       ? `Meet the quota in five days to earn $${WEEK_BONUS}. Missing it ends the run. Pay the living bill at week’s end. Clear any unpaid balance with next week’s bill to keep playing.`
@@ -97,7 +111,26 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
     const clock = shiftTime(run);
 
     const outcome = weekOutcome(run);
-    if (confirmingRestart) {
+    if (helpOpen) {
+      set(title, 'Help');
+      set(detail, 'Time is stopped.');
+      let page = 0;
+      const previous = add('Previous', () => changePage(-1));
+      const next = add('Next', () => changePage(1));
+      add('Close Help', 'closeHelp');
+
+      function changePage(offset: number) {
+        page += offset;
+        helpPages.forEach((section, index) => { section.hidden = page !== index; });
+        set(helpTopic, helpPages[page]!.dataset.helpPage!);
+        previous.disabled = page === 0;
+        next.disabled = page === helpPages.length - 1;
+        const follow = offset > 0 && !next.disabled ? next : previous.disabled ? next : previous;
+        menu?.focus(follow);
+        dialog.scrollTop = 0;
+      }
+      changePage(0);
+    } else if (confirmingRestart) {
       set(title, 'Restart the run?');
       set(detail, 'This resets your week, passengers, cash and amount owed.');
       add('Cancel', 'cancelRestart');
@@ -140,14 +173,16 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
       add('Restart run…', 'restartRun');
     }
 
+    if (!helpOpen && !confirmingRestart) add('Help', 'help');
+    dialog.scrollTop = 0;
     if (!wasOpen) {
       dialog.showModal();
       setMenuOpen(true);
     }
     menu = createMenu({
       root: dialog,
-      rootScreen: !paused && !confirmingRestart,
-      onBack: confirmingRestart ? () => command('cancelRestart') : paused ? () => command('pause') : undefined,
+      rootScreen: !helpOpen && !paused && !confirmingRestart,
+      onBack: helpOpen ? () => command('closeHelp') : confirmingRestart ? () => command('cancelRestart') : paused ? () => command('pause') : undefined,
       getGamepads: () => {
         try {
           return navigator.getGamepads?.() ?? [];
@@ -157,16 +192,21 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
         }
       },
     });
+    if (returningFromHelp) {
+      const button = choices.querySelector<HTMLButtonElement>('[data-action="help"]');
+      if (button) menu.focus(button);
+    }
     return true;
   }
 
   return {
-    update(run: RunState, paused: boolean, confirmingRestart: boolean, labels: Record<'pickup' | 'airport' | 'hotel', Marker>) {
+    update(run: RunState, paused: boolean, confirmingRestart: boolean, helpOpen: boolean, route: Route, labels: Record<'pickup' | 'airport' | 'hotel', Marker>) {
       const stage = run.phase === 'dropoff' && run.active
-        ? `${run.active.passengers} aboard · Drive to ${destinationName(run.active.destination)}`
+        ? `Drive to ${destinationName(run.active.destination)}`
         : run.phase === 'freeDrive' ? 'All rides complete' : 'Stop at pick-up';
       set(goal, `Day ${run.day} · ${stage}`);
-      set(hint, run.phase === 'freeDrive' ? 'Drive until the shift ends at 5:00 PM.' : routeHint(run));
+      set(hint, run.phase === 'freeDrive' ? 'Drive until the shift ends at 5:00 PM.' : routeHint(route));
+      set(board, `On board ${onBoard(run)}`);
       set(time, shiftTime(run));
       set(crashes, String(run.crashes));
       const direction = run.van.speed < -0.05 ? 'Reverse · ' : '';
@@ -180,10 +220,12 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
       debt.hidden = due === 0;
       set(owed, `$${due}`);
       const status = `Week ${run.week} · Airport passengers this week: ${passengers} of ${AIRPORT_QUOTA} · ${money}`;
-      set(menuProgress, status);
+      set(menuProgress, `${status} · On board ${onBoard(run)}`);
       const driving = isDriving(run);
-      const menuOpen = confirmingRestart || paused || !driving;
+      const menuOpen = helpOpen || confirmingRestart || paused || !driving;
       pause.disabled = menuOpen;
+      help.disabled = menuOpen;
+      if (!menuOpen) map(run.van, route);
       restart.disabled = menuOpen;
       const ahead = menuOpen ? undefined : lightAhead(run.van, run.elapsedTicks);
       set(light, ahead ? `Light ahead: ${ahead.light}` : '');
@@ -193,20 +235,20 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
         ? `${charge.kind === 'repair' ? 'Crash repair' : 'Red light ticket'} · $${charge.cost}` : '';
       set(impact, notice);
       set(chargeAnnouncement, notice);
-      if (showScreen(run, paused, confirmingRestart)) {
+      runActions.inert = menuOpen;
+      if (menuOpen) runActions.setAttribute('aria-hidden', 'true');
+      else runActions.removeAttribute('aria-hidden');
+      if (showScreen(run, paused, confirmingRestart, helpOpen)) {
         const rulesAnnouncement = rules.hidden ? '' : ` ${rules.textContent}`;
         const announcement = dialog.open ? `${title.textContent}. ${detail.textContent} ${status}${rulesAnnouncement}` : stage;
         set(dialog.open ? get('menu-status') : live, announcement);
       }
-      runActions.inert = menuOpen;
-      if (menuOpen) runActions.setAttribute('aria-hidden', 'true');
-      else runActions.removeAttribute('aria-hidden');
       for (const [name, marker] of Object.entries(labels)) {
         const element = get(`${name}-label`);
         element.hidden = !marker || dialog.open;
         if (marker) {
           element.style.left = `${marker.x}%`;
-          element.style.top = `${marker.y}%`;
+          element.style.setProperty('--marker-top', `${marker.y}%`);
         }
       }
     },

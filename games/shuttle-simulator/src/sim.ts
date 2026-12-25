@@ -1,7 +1,7 @@
 import { FIXED_DT, SeededRng } from '@gm/sdk/core';
 
 import {
-  AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, ROAD_HALF, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone,
+  AIRPORT, HOTEL, PICKUP, ROAD_HALF, START, carRadius, clamp, distance, hitsCity, inZone,
   lanePose, lanes, vanRadius, type Lane, type Point,
 } from './city.js';
 import { lightAt, signalPosition, signals, trafficStops } from './signals.js';
@@ -340,29 +340,6 @@ export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): voi
   state.phase = state.requests.length ? 'requests' : 'freeDrive';
 }
 
-// The city has four roads. Guide clockwise around the loop to the destination's road.
-const route = [
-  { turn: { x: LANE, z: NORTH + LANE }, heading: 'north', yaw: 0 },
-  { turn: { x: EAST - LANE, z: NORTH + LANE }, heading: 'east', yaw: Math.PI / 2 },
-  { turn: { x: EAST - LANE, z: SOUTH - LANE }, heading: 'south', yaw: Math.PI },
-  { turn: { x: LANE, z: SOUTH - LANE }, heading: 'west', yaw: -Math.PI / 2 },
-] as const;
-
-export function routeHint(state: RunState): string {
-  const { van, active, phase } = state;
-  if (!active) return '';
-  const pickup = phase === 'pickup';
-  const targetRoad = pickup ? 0 : active.destination === 'hotel' ? 2 : 3;
-  const zone = pickup ? PICKUP : destinations[active.destination];
-  const name = pickup ? 'Pick-up' : destinationName(active.destination);
-  if (inZone(van, zone)) return 'In bay. Hold Brake to stop.';
-  const gaps = [Math.abs(van.x), Math.abs(van.z - NORTH), Math.abs(van.x - EAST), Math.abs(van.z - SOUTH)];
-  const road = gaps.indexOf(Math.min(...gaps));
-  const { turn, heading, yaw } = route[road]!;
-  const ahead = (zone.x - van.x) * Math.sin(yaw) - (zone.z - van.z) * Math.cos(yaw);
-  const facing = Math.cos(van.yaw - yaw) > 0.7;
-  const metres = Math.round(distance(van, zone));
-  if (road === targetRoad && ahead >= 0) return `${name} bay ${heading} · ${metres} m`;
-  if (road === targetRoad && facing && metres < 24) return `${name} bay behind you. Hold Down to back up.`;
-  return `Head ${heading}, then turn right · ${Math.round(distance(van, turn))} m to corner`;
+export function onBoard(run: RunState) {
+  return run.phase === 'dropoff' ? run.active?.passengers ?? 0 : 0;
 }

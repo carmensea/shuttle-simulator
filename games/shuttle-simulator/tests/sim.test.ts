@@ -2,10 +2,11 @@ import { FIXED_DT, SeededRng } from '@gm/sdk/core';
 import type { ActionFrame, HostApi } from '@ogm/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone, lanePose, vanRadius, type Point } from '../src/city.js';
+import { AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone, lanePose, terminal, tower, vanRadius, type Point } from '../src/city.js';
+import { currentRoute, roadGraph, routeHint } from '../src/navigation.js';
 import { lightAhead, lightAt, signals, trafficStops } from '../src/signals.js';
 import { createGame } from '../src/game.js';
-import { acceptRequest, advanceDay, amountOwed, balance, createRun, restartDay, routeHint, runEnded, shiftTime, stepRun, trafficPoses, weeklyPassengers, weekOutcome, type DriveInput, type RunState } from '../src/sim.js';
+import { acceptRequest, advanceDay, amountOwed, balance, createRun, restartDay, onBoard, runEnded, shiftTime, stepRun, trafficPoses, weeklyPassengers, weekOutcome, type DriveInput, type RunState } from '../src/sim.js';
 import { AIRPORT_QUOTA, DEFAULT_DESIGN, levelDesignSchema, WEEK_BONUS, WEEK_DAYS } from '../src/tuning.js';
 
 const tuning = DEFAULT_DESIGN.globals;
@@ -33,6 +34,9 @@ function airportRun(seed: number, knobs = tuning) {
 
 function driveRide(state: RunState, slot: number, knobs = tuning) {
   const returningFromHotel = state.trips > 0 && inZone(state.van, HOTEL);
+  const airportLeg = (from: 'entrance' | 'airport') => roadGraph
+    .find((edge) => edge.from === from && edge.to === (from === 'entrance' ? 'airport' : 'exit'))!
+    .points.slice(1).map((point) => ({ ...point, pace: 7, stop: point === AIRPORT }));
   acceptRequest(state, slot);
   const southTurn = [
     { x: EAST - LANE, z: SOUTH - 10, pace: 16.5 },
@@ -41,18 +45,19 @@ function driveRide(state: RunState, slot: number, knobs = tuning) {
   const pickup = { x: LANE, z: PICKUP.z, stop: true, pace: 15 };
   const course: (Point & { pace: number; stop?: boolean })[] = [
     ...(returningFromHotel ? southTurn : []),
+    ...(state.trips && !returningFromHotel ? airportLeg('airport') : []),
     ...(state.trips ? [
       { x: 10, z: SOUTH - LANE, pace: returningFromHotel ? 16.5 : 9 },
       { x: LANE, z: SOUTH - 8, pace: 9 },
     ] : []),
     pickup,
-    { x: LANE, z: NORTH + 10, pace: 16.5 },
-    { x: 8, z: NORTH + LANE, pace: 9 },
+    { x: LANE, z: NORTH + 13, pace: 10 },
+    { x: 11, z: NORTH + LANE + 0.65, pace: 8 },
     { x: EAST - 10, z: NORTH + LANE, pace: 16.5 },
     { x: EAST - LANE, z: NORTH + 8, pace: 9 },
     ...(state.active?.destination === 'hotel'
       ? [{ x: EAST - LANE, z: HOTEL.z, stop: true, pace: 16.5 }]
-      : [...southTurn, { x: AIRPORT.x, z: SOUTH - LANE, stop: true, pace: 16.5 }]),
+      : [...southTurn, { x: 110, z: SOUTH - LANE, pace: 9 }, ...airportLeg('entrance')]),
   ];
   let waypoint = 0;
 
@@ -75,8 +80,7 @@ function driveRide(state: RunState, slot: number, knobs = tuning) {
       return forward > 0 && Math.abs(lateral) < 3.3 ? Math.min(gap, forward) : gap;
     }, Infinity);
     const signal = lightAhead(van, state.elapsedTicks + 1);
-    const stoppingSpeed = signal && (signal.light === 'red' ||
-      (signal.light === 'amber' && signal.distance > van.speed ** 2 / (2 * knobs['van.braking']) + 1.5))
+    const stoppingSpeed = signal && signal.light !== 'green'
       ? Math.sqrt(2 * 7 * Math.max(0, signal.distance - 1)) : Infinity;
     const speed = Math.min(pace, stoppingSpeed, Math.max(0, (gapAhead - 3.4) * 2));
     stepRun(state, {
@@ -110,7 +114,7 @@ describe('fixed-step shuttle run', () => {
         }
       }
     }
-    expect(tuning['day.seconds']).toBe(480);
+    expect(tuning['day.seconds']).toBe(485);
   });
 
   it('lets a scripted driver pick up, navigate moving traffic and finish in the target time', () => {
@@ -204,7 +208,7 @@ describe('fixed-step shuttle run', () => {
       run.phase = phase;
       for (const speed of [3, -3]) {
         Object.assign(run.van, phase === 'pickup' ? PICKUP : AIRPORT, { speed });
-        expect(routeHint(run)).toBe('In bay. Hold Brake to stop.');
+        expect(routeHint(currentRoute(run))).toBe('In bay. Hold Brake to stop.');
       }
     }
   });
@@ -312,6 +316,43 @@ describe('fixed-step shuttle run', () => {
   });
 });
 
+describe('airport navigation', () => {
+  it('routes through the terminal from the loop and returns to pick-up after drop-off', () => {
+    const run = airportRun(1, emptyRoad);
+    Object.assign(run.van, PICKUP);
+    hold(run, coast, 1);
+    Object.assign(run.van, { x: 130, z: SOUTH - LANE, yaw: -Math.PI / 2 });
+    const approach = currentRoute(run)!;
+    expect(approach.destination).toBe('airport');
+    expect(approach.points.at(-1)).toBe(AIRPORT);
+    expect(approach.points.some(({ x, z }) => x === 94 && z < SOUTH - 10)).toBe(true);
+    expect(routeHint(approach)).toMatch(/Airport · Head west, then north/);
+    expect(hitsCity(terminal)).toBe(true);
+    expect(hitsCity(tower)).toBe(true);
+    for (const edge of roadGraph) {
+      for (const [i, to] of edge.points.slice(1).entries()) {
+        const from = edge.points[i]!;
+        for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+          expect(hitsCity({ x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t })).toBe(false);
+        }
+      }
+    }
+
+    Object.assign(run.van, AIRPORT);
+    expect(onBoard(run)).toBe(12);
+    expect(currentRoute(run)?.inBay).toBe(true);
+    hold(run, coast, 1);
+    expect(onBoard(run)).toBe(0);
+    expect(currentRoute(run)).toBeNull();
+    acceptRequest(run, run.requests[0]!.slot);
+    Object.assign(run.van, { yaw: -Math.PI / 2 });
+    const returning = currentRoute(run)!;
+    expect(returning.destination).toBe('pickup');
+    expect(returning.points.some(({ x, z }) => x === 57 && z < SOUTH - 10)).toBe(true);
+    expect(returning.points.at(-1)?.z).toBe(PICKUP.z);
+  });
+});
+
 describe('SDK game module', () => {
   it('drives from the hosted joystick vector and tunes cruise independently of top speed', async () => {
     const game = createGame();
@@ -362,6 +403,31 @@ describe('SDK game module', () => {
 
     for (let i = 0; i < 4; i++) holdStick(0.3, 0.7, true);
     expect(van.speed).toBeLessThan(0);
+  });
+
+  it('freezes driving and traffic in Help and preserves the menu it was opened from', async () => {
+    const game = createGame();
+    const host = { rng: new SeededRng(1) } as unknown as HostApi;
+    await game.module.mount(host, DEFAULT_DESIGN);
+    const step = (actions: ActionFrame['actions']) => game.step({ tick: 0, playerIndex: 0, source: 'pointer', actions });
+    step({ help: true });
+    step({ ride1: true });
+    expect(game.state().run.phase).toBe('requests');
+    step({ closeHelp: true });
+    step({ ride1: true });
+    step({ gas: true });
+    const driving = structuredClone(game.state().run);
+    step({ help: true });
+    step({ gas: true });
+    expect(game.state().run).toEqual(driving);
+    step({ closeHelp: true });
+    step({ gas: true });
+    expect(game.state().run.elapsedTicks).toBe(driving.elapsedTicks + 1);
+
+    step({ pause: true });
+    step({ help: true });
+    step({ closeHelp: true });
+    expect(game.state()).toMatchObject({ paused: true, helpOpen: false });
   });
 
   it('applies tuning live, suspends the day, restarts its seed, and starts another day', async () => {
@@ -429,13 +495,16 @@ describe('ride requests', () => {
     acceptRequest(run, hotel!.slot);
     acceptRequest(run, airport!.slot);
     expect(run.active).toEqual(hotel);
+    expect(onBoard(run)).toBe(0);
     Object.assign(run.van, PICKUP);
     hold(run, coast, 1);
     Object.assign(run.van, { x: EAST - LANE, z: HOTEL.z - 30, yaw: Math.PI });
-    expect(routeHint(run)).toMatch(/Hotel bay south/);
+    expect(onBoard(run)).toBe(hotel!.passengers);
+    expect(routeHint(currentRoute(run))).toMatch(/Hotel · Head south/);
     Object.assign(run.van, HOTEL);
     hold(run, coast, 1);
     expect(run).toMatchObject({ trips: 1, airportPeople: 0, hotelMoney: hotel!.pay });
+    expect(onBoard(run)).toBe(0);
     const frozen = structuredClone(run);
     hold(run, gas, 60);
     expect(run).toEqual(frozen);
@@ -584,35 +653,39 @@ describe('work week', () => {
     expect(weeklyPassengers(run)).toBe(AIRPORT_QUOTA * 1.2);
     expect(hotels).toBe(3);
     expect(weekOutcome(run)).toBe('met');
-    expect(balance(run)).toBe(hotelPay + WEEK_BONUS - tuning['week.livingbill']);
+    const net = hotelPay + WEEK_BONUS - tuning['week.livingbill'] - run.priorRepairTotal - run.repairTotal;
+    expect(balance(run)).toBe(net);
     const next = advanceDay(run, tuning);
     expect(next).toMatchObject({ week: 2, day: 1, phase: 'requests' });
     expect(weeklyPassengers(next)).toBe(0);
-    expect(balance(next)).toBe(hotelPay + WEEK_BONUS - tuning['week.livingbill']);
+    expect(balance(next)).toBe(net);
     expect(advanceDay(next, tuning)).toBe(next);
   });
 
   it('can trade one airport ride for a hotel ride and misses if it favours hotels', () => {
+    const airportFirst = scriptedWeek(() => false);
     const mixed = scriptedWeek((run) => run.day === 1 && run.trips === 0);
+    const hotelFirst = scriptedWeek(() => true);
     expect(mixed.hotels).toBe(4);
     expect(weeklyPassengers(mixed.run)).toBe(228);
     expect(weekOutcome(mixed.run)).toBe('met');
-    const hotelFirst = scriptedWeek(() => true);
-    expect(hotelFirst.hotels).toBeGreaterThan(mixed.hotels);
-    const trips = [...scriptedWeek(() => false).trips, ...mixed.trips, ...hotelFirst.trips];
+    expect(hotelFirst.hotels).toBe(5);
+    expect(weeklyPassengers(hotelFirst.run)).toBe(192);
+    expect(weekOutcome(hotelFirst.run)).toBe('missed');
+
+    const trips = [...airportFirst.trips, ...mixed.trips, ...hotelFirst.trips];
     for (const [from, to, min, max] of [
-      ['start', 'airport', 75, 111], ['airport', 'airport', 81, 125],
-      ['start', 'hotel', 48, 68], ['airport', 'hotel', 64, 66], ['hotel', 'airport', 111, 159],
+      ['start', 'airport', 80, 110], ['airport', 'airport', 88, 125],
+      ['start', 'hotel', 48, 68], ['airport', 'hotel', 64, 67], ['hotel', 'airport', 115, 162],
     ] as const) {
       const seconds = trips.filter((trip) => trip.from === from && trip.to === to).map((trip) => trip.seconds);
       expect([Math.min(...seconds), Math.max(...seconds)]).toEqual([min, max]);
     }
-    expect(weeklyPassengers(hotelFirst.run)).toBe(192);
-    expect(weekOutcome(hotelFirst.run)).toBe('missed');
-    expect(hotelFirst.run.settlement).toEqual({
-      bill: 450, owed: Math.max(0, 450 - hotelFirst.hotelPay), cashLeft: Math.max(0, hotelFirst.hotelPay - 450),
+    const { run, hotelPay } = hotelFirst;
+    expect(run.settlement).toEqual({
+      bill: 450, owed: 450 - hotelPay + run.priorRepairTotal + run.repairTotal, cashLeft: 0,
     });
-    expect(advanceDay(hotelFirst.run, tuning)).toBe(hotelFirst.run);
+    expect(advanceDay(run, tuning)).toBe(run);
   });
 
   it.each([599, 600, 601])('settles a carried shortfall against a new $%i bill', (bill) => {

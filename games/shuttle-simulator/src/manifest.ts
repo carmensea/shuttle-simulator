@@ -27,7 +27,7 @@ export const manifest: GameManifest = {
     actions: {
       direction: 'stick', up: 'button', down: 'button', left: 'button', right: 'button',
       gas: 'button', brake: 'button', pause: 'button', restart: 'button',
-      nextDay: 'button', restartRun: 'button', confirmRestart: 'button', cancelRestart: 'button', menuConfirm: 'button', menuBack: 'button',
+      help: 'button', closeHelp: 'button', nextDay: 'button', restartRun: 'button', confirmRestart: 'button', cancelRestart: 'button', menuConfirm: 'button', menuBack: 'button',
       ...Object.fromEntries(rideActions.map((action) => [action, 'button' as const])),
     },
     controls: {

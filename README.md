@@ -2,7 +2,7 @@
 
 Shuttle Simulator is a 3D airport shuttle game about meeting a weekly passenger
 quota while managing customers, fatigue, fuel, and money. In the current build,
-drive five 9 AM to 5 PM shifts around the city loop from the shuttle’s
+drive five 9 AM to 5 PM shifts through the city and out to the airport terminal from the shuttle’s
 left-hand driver’s seat. The in-game clock advances in quarter-hour steps.
 At the default pace, a shift is about eight minutes of play. Deliver 200 passengers to the airport in a week to
 earn one $500 payment. Hotel drop-offs pay $15 per passenger. A $450 living
@@ -14,13 +14,14 @@ clock stops in menus.
 Stop at the white line on red. The signal’s top lamp and HUD text both
 identify red lights. The proposed defaults are $20 per red-light ticket and
 $20 per counted crash for repairs. Unpaid charges join the weekly bill.
-The optional Kenney Road Block Kit tiles add asphalt, sidewalks and grass to
-the same pick-up, airport and hotel loop.
+The HUD and rear-view mirror show how many people are on board. Follow the painted
+chevrons, north-up map or HUD directions to the next stop. The airport
+access road leads from the city loop to the terminal and back.
 
 Play with arrows or WASD, Shift for Gas and Space to brake. On a standard
 controller, use the D-pad or left stick to drive, the south button or right
 trigger for Gas, and the east button or left trigger to brake. Phones use Open
-Game Maker’s floating joystick and hold buttons for Gas and Brake. See the [game README](games/shuttle-simulator/README.md) for all controls.
+Game Maker’s floating joystick and hold buttons for Gas and Brake. Open Help to see the controls and pause the shift. See the [game README](games/shuttle-simulator/README.md) for all controls.
 
 Use Node.js 24 or newer and pnpm 10.33.0. From the repository root, install and
 start the local dev server, then open the URL Vite prints.

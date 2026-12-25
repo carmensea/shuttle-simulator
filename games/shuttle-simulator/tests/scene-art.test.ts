@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createScene } from '../src/scene.js';
 import { createArtScope } from '../src/scene-art.js';
-import { buildings, EAST, LANE, NORTH, TILE_SIZE, roadTiles } from '../src/city.js';
+import { AIRPORT, buildings, EAST, LANE, NORTH, SOUTH, TILE_SIZE, roadTiles } from '../src/city.js';
 import { signals } from '../src/signals.js';
 import { acceptRequest, createRun } from '../src/sim.js';
 import { DEFAULT_DESIGN } from '../src/tuning.js';
@@ -17,7 +17,7 @@ function readAsset(path: string) {
   if (!file.startsWith(fileURLToPath(publicArt))) throw new Error('Expected a local game asset');
   return readFileSync(file);
 }
-const minibusPath = 'shuttle-kit/minibus-blue.glb';
+const trafficModelPath = 'kenney-car-kit/van.glb';
 const sizes = [[1280, 720], [390, 844], [320, 568], [844, 390], [667, 375]] as const;
 
 describe('optional art lifetime', () => {
@@ -45,34 +45,11 @@ describe('optional art lifetime', () => {
     }
   });
 
-  it('keeps the same visible cockpit when the minibus with its body mesh loads', async () => {
-    const view = createScene();
-    const { model } = mockModel();
-    const seat = new Group();
-    seat.name = 'seat-1';
-    model.scene.add(seat);
-    try {
-      const before = view.camera.position.clone();
-      const cockpit = view.camera.parent?.getObjectByName('driver-cockpit');
-      const [installed] = await view.loadArt(async (path) => {
-        if (path === minibusPath) return model;
-        throw new Error('missing model');
-      });
-      expect(installed).toBe(true);
-      expect(model.scene.visible).toBe(false);
-      expect(seat.parent).toBe(view.camera.parent);
-      expect(cockpit?.visible).toBe(true);
-      expect(view.camera.position).toEqual(before);
-    } finally {
-      view.dispose();
-    }
-  });
-
   it.each([false, true])('releases shared resources once when disposal precedes loading: %s', async (early) => {
     const scope = createArtScope();
     const { model, dispose } = mockModel();
     const install = vi.fn(() => true);
-    const loading = scope.use(async () => model, minibusPath, install);
+    const loading = scope.use(async () => model, trafficModelPath, install);
     if (early) scope.dispose();
     await loading;
     expect(install).toHaveBeenCalledTimes(early ? 0 : 1);
@@ -81,7 +58,7 @@ describe('optional art lifetime', () => {
   });
 });
 
-describe.skipIf(!existsSync(new URL(minibusPath, publicArt)))('synced art', () => {
+describe.skipIf(!existsSync(new URL(trafficModelPath, publicArt)))('synced art', () => {
   it('fits the driver view and stays within the scene draw budget at the five target sizes', async () => {
     // Load the real mesh and animation data in Node. Use a stand-in for browser image decoding.
     vi.stubGlobal('self', globalThis);
@@ -92,14 +69,13 @@ describe.skipIf(!existsSync(new URL(minibusPath, publicArt)))('synced art', () =
       return `data:application/octet-stream;base64,${readAsset(url.replace(/^\/assets\//, '')).toString('base64')}`;
     });
     const loader = new GLTFLoader(manager);
-    const riderGeometryDisposed = vi.fn();
     const view = createScene();
     try {
       const installed = await view.loadArt(async (path) => {
         const file = readAsset(path);
         return loader.parseAsync(new Uint8Array(file).buffer, `/assets/${path.slice(0, path.lastIndexOf('/') + 1)}`);
       });
-      expect(installed).toEqual(Array(13).fill(true));
+      expect(installed).toEqual(Array(12).fill(true));
       const tiles = view.scene.getObjectByName('road-tiles')!;
       expect(tiles.visible).toBe(true);
       expect(view.scene.getObjectByName('fallback-roads')?.visible).toBe(false);
@@ -117,17 +93,10 @@ describe.skipIf(!existsSync(new URL(minibusPath, publicArt)))('synced art', () =
           }
         }
       }
-      expect(view.scene.getObjectByName('windscreen')?.parent?.visible).toBe(false);
-      expect(view.scene.getObjectByName('body')?.parent?.visible).toBe(false);
-      expect(view.scene.getObjectByName('seat-driver')).toBeDefined();
-      const rider = view.scene.getObjectByName('front-rider')!;
-      expect(rider.parent?.name).toBe('seat-1');
-      const riderBody = rider.getObjectByName('body-mesh') as Mesh;
-      riderBody.geometry.addEventListener('dispose', riderGeometryDisposed);
       expect(view.camera.position.toArray()).toEqual([expect.closeTo(.4125), expect.closeTo(1.63), expect.closeTo(.55)]);
 
       const houses = view.scene.children.filter((node) => node.getObjectByName('building-type-a'));
-      expect(houses).toHaveLength(21);
+      expect(houses).toHaveLength(19);
       expect(new Set(houses.map((house) => (house.getObjectByName('building-type-a') as Mesh).geometry)).size).toBe(1);
       const firstHouse = new Box3().setFromObject(houses[0]!);
       const { x, z, width, height, depth } = buildings[0]!;
@@ -151,7 +120,7 @@ describe.skipIf(!existsSync(new URL(minibusPath, publicArt)))('synced art', () =
         let calls = 0;
         let triangles = 0;
         view.scene.traverseVisible((object) => {
-          if (!(object instanceof Mesh) || !frustum.intersectsObject(object)) return;
+          if (!(object instanceof Mesh) || (object.frustumCulled && !frustum.intersectsObject(object))) return;
           calls += Array.isArray(object.material) ? object.geometry.groups.length : 1;
           triangles += (object.geometry.index?.count ?? object.geometry.attributes.position.count) / 3 *
             (object instanceof InstancedMesh ? object.count : 1);
@@ -164,7 +133,7 @@ describe.skipIf(!existsSync(new URL(minibusPath, publicArt)))('synced art', () =
         view.resize(width, height);
         for (const [bay, x, z, yaw] of [
           ['pickup', 3.4, 90, 0],
-          ['airport', 60, 106.6, -Math.PI / 2],
+          ['airport', 104, AIRPORT.z, -Math.PI / 2],
           ['hotel', EAST - 3.4, NORTH + 58, Math.PI],
         ] as const) {
           if (bay !== 'pickup') {
@@ -175,7 +144,8 @@ describe.skipIf(!existsSync(new URL(minibusPath, publicArt)))('synced art', () =
           }
           Object.assign(run.van, { x, z, yaw });
           const label = view.sync(run, tuning)[bay];
-          expect(rider.visible).toBe(bay !== 'pickup');
+          const riders = view.scene.getObjectByName('mirror-riders') as InstancedMesh;
+          expect(riders.count).toBe(bay === 'pickup' ? 0 : 2 * run.active!.passengers);
           expect(label?.x).toBeGreaterThan(50);
           expect(label?.y).toBeLessThan(50);
           view.scene.updateMatrixWorld(true);
@@ -189,6 +159,20 @@ describe.skipIf(!existsSync(new URL(minibusPath, publicArt)))('synced art', () =
             }
           }
 
+          measure();
+        }
+
+        for (const [x, z, yaw, phase] of [
+          [135, SOUTH - LANE, -Math.PI / 2, 'dropoff'],
+          [94, AIRPORT.z + 23, 0, 'dropoff'],
+          [62, AIRPORT.z, -Math.PI / 2, 'pickup'],
+          [57, SOUTH - 20, Math.PI, 'pickup'],
+        ] as const) {
+          run.phase = phase;
+          run.active = { slot: 0, passengers: 12, destination: 'airport', pay: 0 };
+          Object.assign(run.van, { x, z, yaw });
+          view.sync(run, tuning);
+          view.scene.updateMatrixWorld(true);
           measure();
         }
 
@@ -222,6 +206,5 @@ describe.skipIf(!existsSync(new URL(minibusPath, publicArt)))('synced art', () =
       view.dispose();
       vi.unstubAllGlobals();
     }
-    expect(riderGeometryDisposed).toHaveBeenCalledOnce();
   });
 });

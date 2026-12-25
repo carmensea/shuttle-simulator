@@ -3,6 +3,11 @@
   font: 100%/1.35 system-ui, sans-serif;
   background: #212a30;
   color: #f5f5f2;
+  --hud-top: max(0.55rem, env(safe-area-inset-top));
+  --hud-left: max(0.55rem, env(safe-area-inset-left));
+  --hud-right: max(0.55rem, env(safe-area-inset-right));
+  --map-width: 7rem;
+  --map-gap: 0.5rem;
 }
 
 html, body {
@@ -37,10 +42,10 @@ main { display: flow-root; min-height: 100dvh; }
 
 #hud {
   position: relative;
-  margin-block-start: max(0.55rem, env(safe-area-inset-top));
-  margin-inline-start: max(0.55rem, env(safe-area-inset-left));
+  margin-block-start: var(--hud-top);
+  margin-inline-start: var(--hud-left);
   width: fit-content;
-  max-width: calc(100% - max(0.55rem, env(safe-area-inset-left)) - max(0.55rem, env(safe-area-inset-right)));
+  max-width: calc(100% - var(--hud-left) - var(--hud-right) - var(--map-width) - var(--map-gap));
   background: #171f26;
   padding: 0.45rem 0.65rem;
   border: 1px solid #84929c;
@@ -51,10 +56,25 @@ main { display: flow-root; min-height: 100dvh; }
 
 h1 { margin: 0; font-size: 1.125rem; }
 p { margin: 0.18rem 0; }
-#hint { min-height: 1.35em; }
-#light-ahead { margin-block: 0; font-weight: 700; }
-#controls-help { max-width: 31rem; font-size: 0.875rem; color: #e1e8ec; }
-.desk-help > span { display: block; margin-top: 0.18rem; }
+.hud-status { display: flex; flex-wrap: wrap; gap: 0 0.65rem; font-weight: 700; }
+.hud-status p { margin: 0; }
+#light-ahead:empty { position: absolute; }
+#impact { color: #ffd577; }
+#controls-help { max-width: 44rem; }
+#controls-help p { margin-block: 0.65rem; }
+#help-topic { margin: 0; font-size: 1.05rem; }
+
+#route-map {
+  position: fixed;
+  top: var(--hud-top);
+  right: var(--hud-right);
+  width: var(--map-width);
+  height: auto;
+  border: 1px solid #84929c;
+  border-radius: 0.42rem;
+  background: #171f26;
+  pointer-events: none;
+}
 .stats { display: flex; flex-wrap: wrap; gap: 0.2rem 1.1rem; margin: 0.36rem 0; }
 .stats dt { color: #e1e8ec; font-size: 0.875rem; }
 .stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -74,7 +94,7 @@ p { margin: 0.18rem 0; }
 }
 .run-actions button:focus-visible { outline: 3px solid #ffd577; outline-offset: 2px; }
 .run-actions button:hover { background: #404d58; }
-.run-actions button:disabled { opacity: 0.7; cursor: default; }
+.run-actions button:disabled { color: #a8b6c0; background: #242e36; cursor: default; }
 
 .badge {
   position: fixed;
@@ -88,8 +108,7 @@ p { margin: 0.18rem 0; }
   white-space: nowrap;
   font-weight: 700;
 }
-.marker { transform: translate(-50%, -100%); }
-.impact { top: 60%; left: 50%; transform: translateX(-50%); }
+.marker { top: var(--marker-top); transform: translate(-50%, -100%); }
 
 .sr-only {
   position: absolute;
@@ -102,30 +121,40 @@ p { margin: 0.18rem 0; }
   white-space: nowrap;
 }
 
-.touch-help { display: none; }
-
-/* Keep the road clear on phones while leaving the instructions available to assistive technology. */
-@media (hover: none) and (pointer: coarse) {
-  .touch-help { display: inline; }
-  .desktop-directions, .desk-help { display: none; }
-}
-
-@media (hover: none) and (pointer: coarse), (max-height: 420px), (max-width: 420px) {
-  #hud { padding-block: 0.28rem; font-size: 0.875rem; }
+@media (max-height: 420px), (max-width: 600px) {
+  :root { --map-width: 5.5rem; }
+  #hud { padding: 0.28rem 0.42rem; font-size: 0.875rem; line-height: 1.25; }
   #hud h1 { font-size: 1rem; }
+  .stats > div { white-space: nowrap; }
   .stats dt, .stats dd { display: inline; }
-  .stats { gap: 0.15rem 0.65rem; margin-block: 0.2rem; }
-  #controls-help {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
+  .stats dd { margin-inline-start: 0.25em; }
+  .stats { gap: 0.125rem 0.55rem; margin-block: 0.24rem; }
+  #hud .run-actions { gap: 0.3rem; }
+  #hud .run-actions button { padding-inline: 0.32rem; }
+  .marker { top: min(var(--marker-top), calc(50% - 0.5rem)); }
 }
 
-@media (max-height: 420px) {
-  #hud { max-width: min(17.5rem, calc(100% - max(0.55rem, env(safe-area-inset-left)) - max(0.55rem, env(safe-area-inset-right)))); }
+/* Leave the route directions in the HUD and free the windshield on the smallest screens. */
+@media (max-width: 360px), (max-height: 420px) {
+  :root { --map-width: 0px; --map-gap: 0px; }
+  #route-map { display: none; }
+}
+
+@media (min-width: 600px) and (max-height: 420px) {
+  #hud { max-width: min(19rem, calc(100% - var(--hud-left) - var(--hud-right) - 14rem)); }
+  #hud .run-actions { margin-block-start: 0.24rem; }
+  .hud-stats {
+    position: fixed;
+    top: var(--hud-top);
+    right: var(--hud-right);
+    max-width: 12.5rem;
+    padding: 0.28rem 0.42rem;
+    border: 1px solid #84929c;
+    border-radius: 0.42rem;
+    background: #171f26;
+    pointer-events: none;
+  }
+  .hud-stats .stats { margin: 0; }
 }
 
 #work-menu {
@@ -141,7 +170,12 @@ p { margin: 0.18rem 0; }
   touch-action: pan-y pinch-zoom;
 }
 
+#work-menu:has(#controls-help:not([hidden])) { width: min(43rem, calc(100% - 1.5rem)); }
+#work-menu:has(#controls-help:not([hidden])) #menu-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#work-menu:has(#controls-help:not([hidden])) #menu-choices button { text-align: center; padding-inline: 0.25rem; }
+
 #work-menu::backdrop { background: rgb(0 0 0 / 65%); }
+main:has(#work-menu[open]) :is(#hud, #route-map) { visibility: hidden; }
 #menu-detail { margin-block-start: 0.45rem; }
 #menu-progress { margin-block: 0.4rem 0.8rem; }
 #menu-choices { display: grid; gap: 0.5rem; }

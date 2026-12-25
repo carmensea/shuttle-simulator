@@ -1,16 +1,18 @@
 import { FIXED_DT } from '@gm/sdk/core';
 import {
-  AmbientLight, AnimationMixer, BoxGeometry, DirectionalLight, Fog, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
-  PerspectiveCamera, Scene, SkinnedMesh, Vector3, type Object3D,
+  AmbientLight, AnimationMixer, BoxGeometry, CanvasTexture, DirectionalLight, Fog, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  PerspectiveCamera, PlaneGeometry, Scene, SRGBColorSpace, Vector3, type Object3D,
 } from 'three';
-import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 import {
-  AIRPORT, BOUNDS, EAST, HOTEL, NORTH, PICKUP, ROAD_HALF, SOUTH, buildings, centreLine, clamp, pathPose, roads, roadTiles, TILE_SIZE, type Box,
+  AIRPORT, BOUNDS, EAST, HOTEL, NORTH, PICKUP, ROAD_HALF, SOUTH, airportRoads, buildings, centreLine, clamp, pathPose, roads, roadTiles, terminal, tower, TILE_SIZE, type Box,
 } from './city.js';
+import { createMirror } from './mirror.js';
+import { currentRoute, type Route } from './navigation.js';
+import { createRoadGuide } from './route-art.js';
 import { createArtScope, fitBuilding, type LoadModel } from './scene-art.js';
 import { lightAt, signals } from './signals.js';
-import { MAX_CARS, trafficPoses, type RunState } from './sim.js';
+import { MAX_CARS, onBoard, trafficPoses, type RunState } from './sim.js';
 import type { Tuning } from './tuning.js';
 
 // Vehicle coordinates in metres. The shuttle faces +Z, so its left is +X.
@@ -50,6 +52,9 @@ export function createScene() {
   const asphaltHeight = 0.2 * tileHeightScale;
   const turfHeight = (11 / 60) * tileHeightScale - asphaltHeight;
   const ground = box(scene, midX, turfHeight - 0.251, midZ, 450, 0.5, 490, 0x777d7e);
+  const guide = createRoadGuide();
+  scene.add(guide.marks);
+  const mirror = createMirror(camera, geometry);
   const fallbackRoads = new Group();
   fallbackRoads.name = 'fallback-roads';
   scene.add(fallbackRoads);
@@ -66,11 +71,50 @@ export function createScene() {
         vertical ? 0.13 : EAST - 2 * ROAD_HALF, 0.01, vertical ? SOUTH - NORTH - 2 * ROAD_HALF : 0.13, 0xa7b1b1);
     }
   }
+  // The access pavement crosses the kit sidewalk at both mouths.
+  for (const road of airportRoads) {
+    box(scene, road.x, -0.023, road.z, road.width, 0.1, road.depth, 0x30363a);
+  }
+
+  const terminalGroup = new Group();
+  terminalGroup.name = 'airport-terminal';
+  scene.add(terminalGroup);
+  box(terminalGroup, terminal.x, terminal.height / 2, terminal.z, terminal.width, terminal.height, terminal.depth, 0xc4b9a2);
+  box(terminalGroup, terminal.x, terminal.height - 0.25, terminal.z + 1, terminal.width + 1, 0.5, terminal.depth + 3.5, 0xece0ca);
+  for (const x of [60, 67.5, 75, 82.5, 90]) {
+    box(terminalGroup, x, 2.04, terminal.z + terminal.depth / 2 + 0.04, 6.8, 3.6, 0.1, 0x454b49);
+  }
+  box(terminalGroup, tower.x, tower.height / 2, tower.z, tower.width, tower.height, tower.depth, 0xa89a80);
+  box(terminalGroup, tower.x, tower.height + 0.35, tower.z, 7, 1.4, 7, 0x454b49);
+  box(terminalGroup, tower.x, tower.height + 1.15, tower.z, 7.5, 0.3, 7.5, 0xece0ca);
+
+  const terminalSign = new Mesh(new PlaneGeometry(13, 2.4), new MeshBasicMaterial({ color: 0x252520 }));
+  terminalSign.position.set(terminal.x, 5.15, terminal.z + terminal.depth / 2 + 0.08);
+  terminalGroup.add(terminalSign);
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#252520';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#fff6e5';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = 'bold 64px sans-serif';
+      ctx.fillText('Airport', 256, 48);
+      terminalSign.material.color.setHex(0xffffff);
+      terminalSign.material.map = new CanvasTexture(canvas);
+      terminalSign.material.map.colorSpace = SRGBColorSpace;
+    }
+  }
+
   const buildingBoxes = buildings.map((block, i) =>
     box(scene, block.x, block.height / 2, block.z, block.width, block.height, block.depth,
       [0x787f84, 0x888782, 0x727d82, 0x959c9d][i % 4]!));
   for (const side of [BOUNDS.west, BOUNDS.east]) {
-    box(scene, side, 0.45, midZ, 0.7, 0.9, BOUNDS.south - BOUNDS.north, 0x9ba6aa);
+    box(scene, side, 0.45, (BOUNDS.north + BOUNDS.south) / 2, 0.7, 0.9, BOUNDS.south - BOUNDS.north, 0x9ba6aa);
   }
   for (const side of [BOUNDS.north, BOUNDS.south]) {
     box(scene, midX, 0.45, side, BOUNDS.east - BOUNDS.west, 0.9, 0.7, 0x9ba6aa);
@@ -126,7 +170,7 @@ export function createScene() {
     return new Vector3(signX, 2.85, signZ);
   }
   const pickupLabel = bay(PICKUP, 9.3, PICKUP.z);
-  const airportLabel = bay(AIRPORT, AIRPORT.x, SOUTH - 9.7);
+  const airportLabel = bay(AIRPORT, AIRPORT.x, AIRPORT.z - 4.5);
 
   const hotelLabel = bay(HOTEL, EAST - 9.3, HOTEL.z);
 
@@ -139,14 +183,12 @@ export function createScene() {
   const idleMixers: AnimationMixer[] = [];
   scene.add(passenger);
 
-  let frontSeat: Object3D | undefined;
-  let seatedRider: Object3D | undefined;
-
   const van = new Group();
   scene.add(van);
   camera.position.set(DRIVER_EYE.x, DRIVER_EYE.y, DRIVER_EYE.z);
   camera.rotation.set(-VIEW_PITCH, Math.PI, 0, 'YXZ');
   van.add(camera);
+  mirror.resize(1280, 720);
 
   const cockpit = new Group();
   cockpit.name = 'driver-cockpit';
@@ -198,25 +240,11 @@ export function createScene() {
   });
 
   const art = createArtScope();
-  function attachFrontRider() {
-    if (frontSeat && seatedRider) frontSeat.add(seatedRider);
-  }
-
   let artLoading: Promise<boolean[]> | undefined;
   let reduceMotion = () => false;
   function loadArt(load: LoadModel, prefersReducedMotion = () => false) {
     reduceMotion = prefersReducedMotion;
     artLoading ??= Promise.all([
-      art.use(load, 'shuttle-kit/minibus-blue.glb', ({ scene: model }) => {
-        frontSeat = model.getObjectByName('seat-1');
-        if (!frontSeat) return false;
-        // Share the slim cockpit with asset-free play. Keep the rider at the model's seat marker.
-        model.visible = false;
-        van.add(model);
-        van.attach(frontSeat);
-        attachFrontRider();
-        return true;
-      }),
       ...['van', 'taxi', 'sedan'].map((name, variant) =>
         art.use(load, `kenney-car-kit/${name}.glb`, ({ scene: model }) => {
           for (let i = variant; i < cars.length; i += 3) {
@@ -242,21 +270,6 @@ export function createScene() {
           const mixer = new AnimationMixer(model);
           mixer.clipAction(idle).play();
           idleMixers.push(mixer);
-          if (index === 0) {
-            const drive = animations.find((clip) => clip.name === 'drive');
-            if (drive) {
-              // Only the front passenger can enter the forward view, at its far right edge.
-              seatedRider = cloneSkinned(model);
-              seatedRider.name = 'front-rider';
-              seatedRider.position.set(0, 0, 0);
-              seatedRider.rotation.y = 0;
-              seatedRider.visible = false;
-              const seatPose = new AnimationMixer(seatedRider);
-              seatPose.clipAction(drive).play();
-              seatPose.setTime(0);
-              attachFrontRider();
-            }
-          }
           passengerBox.visible = false;
           return true;
         })),
@@ -338,8 +351,11 @@ export function createScene() {
       camera.aspect = width / Math.max(1, height);
       camera.fov = clamp(2 * Math.atan(Math.tan(26.5 * Math.PI / 180) / Math.min(1, camera.aspect)) * 180 / Math.PI, 53, 108);
       camera.updateProjectionMatrix();
+      mirror.resize(width, height);
     },
-    sync(state: RunState, tuning: Tuning) {
+    sync(state: RunState, tuning: Tuning, route: Route = currentRoute(state)) {
+      guide.sync(route);
+      mirror.sync(onBoard(state));
       const { x, z, yaw } = state.van;
       van.position.set(x, 0, z);
       van.rotation.y = Math.PI - yaw;
@@ -360,7 +376,6 @@ export function createScene() {
         lamps.forEach((lamp, index) => { lamp.material = index === active ? lampMaterials[index]! : darkLamp; });
       }
       passenger.visible = state.phase === 'pickup';
-      if (seatedRider) seatedRider.visible = state.phase === 'dropoff';
       if (passenger.visible && idleMixers.length) {
         const idleTime = reduceMotion() ? 0 : state.elapsedTicks * FIXED_DT;
         for (const mixer of idleMixers) mixer.setTime(idleTime);
@@ -373,15 +388,15 @@ export function createScene() {
       };
     },
     dispose() {
+      mirror.dispose();
+      guide.dispose();
+      terminalSign.geometry.dispose();
+      terminalSign.material.map?.dispose();
+      terminalSign.material.dispose();
       for (const mixer of idleMixers) {
         mixer.stopAllAction();
         mixer.uncacheRoot(mixer.getRoot());
       }
-      // The seated clone's mesh resources belong to the waiting character.
-      seatedRider?.removeFromParent();
-      seatedRider?.traverse((node) => {
-        if (node instanceof SkinnedMesh) node.skeleton.dispose();
-      });
       for (const tile of roadArt.children) (tile as InstancedMesh).dispose();
       stripe.dispose();
       roadPaint.dispose();

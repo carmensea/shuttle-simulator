@@ -82,14 +82,15 @@ The source packs live in the ignored `assets-library/` directory. `node scripts/
 
 | Need | Pack | In use |
 |---|---|---|
-| Player shuttle | Shuttle Kit, derived from Kenney Car Kit (CC0) | Front passenger seat marker, with the dark cockpit built in game geometry |
+| Player shuttle | Game geometry | Dark cockpit and rear-view mirror showing up to 12 seated riders |
 | Traffic | Kenney Car Kit 3.1 (CC0) | Van, taxi and sedan with rolling wheels |
-| Passengers | Kenney Mini Characters 1.0 (CC0) | Two idle characters at pick-up and one front-seat rider in the wide view |
+| Passengers | Kenney Mini Characters 1.0 (CC0) | Two idle characters at pick-up |
 | Buildings | Kenney City Kit Suburban 2.0 (CC0) | Two house models fitted to the existing collision boxes |
 | Bay road signs | Kenney City Kit Roads 2.1 (CC0) | Stop signs beside the existing bay markers |
 | Bay props | KayKit City Builder Bits 1.0 by Kay Lousberg (CC0) | Streetlights and benches |
 | Road surfaces | Kenney Road Block Kit 2.0 (CC0) | Grass and sidewalk straight and corner tiles, with lane dashes and stop lines in game geometry |
-| Spilled items, lunch, suitcases, airport terminal, music and sound | Pending selection | Planned |
+| Airport terminal | Game geometry | Terminal, control tower and sign |
+| Spilled items, lunch, suitcases, music and sound | Pending selection | Planned |
 
 Pack licence files were checked before use. Pack files stay outside Git. Asset-free builds use the original stand-ins.
 
@@ -106,16 +107,16 @@ Pack licence files were checked before use. Pack files stay outside Git. Asset-f
 ## Step 3, piece 1 · Trips
 
 - **Owner’s:** “i don't want the time to be 5mins. it's like in animal crossing or other games where there's a shift 9-5 but not by the minute. time just passes”. Pick the next ride from a short list, one at a time. Only airport drop-offs count people. Hotel drop-offs pay money.
-- **Proposed:** Display 9:00 AM through 5:00 PM in 15-game-minute steps, with a tunable default of one real minute per game hour. The clock stops in menus and pause. Screen readers can read the clock on demand.
-- **Proposed:** Share one pick-up bay. The van stays at the last drop-off between rides. Use the clockwise city loop to reach all three bays.
+- **Proposed:** Display 9:00 AM through 5:00 PM in 15-game-minute steps, with a tunable default shift of 485 real seconds. The clock stops in menus and pause. Screen readers can read the clock on demand.
+- **Proposed:** Share one pick-up bay. The van stays at the last drop-off between rides. Use the clockwise city loop for pick-up and hotel. Take the airport access road to the terminal and the return lane back to the loop.
 - The shift ends at 5:00 PM. An unfinished ride earns nothing. After the final ride, keep driving until closing time. Review airport passengers, hotel pay, trips, crashes and repair costs, then start another day.
 
 ## Step 4, piece 1 · Weekly quota
 
 - **Owner’s:** Five days, 200 airport passengers, one $500 lump-sum payment at the end of a successful week, with money carried forward. Missing the quota ends the run.
 - **Proposed:** Offer four airport groups of 12 and one hotel group of one to three, seeded by day. Twenty airport rides yield 240 passengers, a 20% margin. Seventeen rides yield 204 and sixteen yield 192. Default traffic speed is 9.5 m/s.
-- **Measured with stop lights:** The scripted airport-first driver delivered 240 passengers on each of seeds 1–5 with zero red-light tickets. The existing group sizes give a 20% margin with the same van handling. On seed 1 it finished three hotel rides for $75, taking the hotel first on day one yielded 228 airport passengers and four hotel rides for $120, and taking hotels first every day yielded 192 airport passengers and five hotel rides for $150.
-- **Measured trip times on seed 1:** Completed rides across those three strategies took 75–111 seconds from shift start to the airport, 81–125 seconds airport to airport, 48–68 seconds from shift start to the hotel, 64–66 seconds airport to hotel, and 111–159 seconds hotel to airport. Times include the drive to pick-up and waits at lights.
+- **Measured with the airport access road:** At the proposed 485-second shift, the airport-first driver delivered 240 on each of seeds 1–5 and had zero red-light tickets. On seed 1 it also finished three hotel rides for $75. Taking the hotel first on day one yielded 228 airport passengers and four hotel rides for $120. Taking the hotel first every day yielded 192 airport passengers and five hotel rides for $150.
+- **Measured trip times on seed 1:** Completed rides across those three strategies took 80–110 seconds from shift start to the airport, 88–125 seconds airport to airport, 48–68 seconds from shift start to the hotel, 64–67 seconds airport to hotel, and 115–162 seconds hotel to airport. Times include the drive to pick-up and waits at lights.
 
 ## Step 4, piece 2 · Weekly living bill
 
@@ -125,9 +126,16 @@ Pack licence files were checked before use. Pack files stay outside Git. Asset-f
 ## Road tiles, stop lights and crash repairs
 
 - **Owner’s:** “i want stop lights”, “can you fix the roads?”, and “crashes also hurt the bus so you need to use money to fix it”.
-- **Proposed roads:** Use 30-metre tiles with 15 metres of asphalt at ground level, two lanes centred 3.4 metres from the middle, and the existing 1.65-metre minibus. The pick-up, airport and hotel share the same loop. Box roads cover missing assets.
+- **Proposed roads:** Use 30-metre tiles with 15 metres of asphalt at ground level, two lanes centred 3.4 metres from the middle, and the existing 1.65-metre minibus. Pick-up and hotel sit on the loop. The airport driveway branches from it. Box roads cover missing assets.
 - **Proposed signals:** Each corner’s two approaches share a fixed 25-second cycle with 18 seconds of green, 2 of amber and 5 of red. Corners start six seconds apart. Traffic queues at the white line on red and waits behind the shuttle. The lamp position and change-only HUD text identify the light.
 - **Proposed charges:** Crossing the stop line on red costs $20. Amber is free. Each counted traffic or scenery impact costs $20, with one charge through continuous contact. Both costs are tunable. Apply available cash immediately and add any unpaid portion to the money due at the weekly settlement. Any balance left after settlement follows the living bill’s carry-over rule. The day and week summaries show total repair costs.
+
+## Passengers and airport access
+
+- **Owner’s:** “i want to be able to see how many people are in the car. and an actual path to the airport. also as the game progresses, the user learns tricks to get to the airport quicker. routes etc”
+- **Proposed, implemented in this piece:** Show **On board N** in the HUD and seated riders in the rear-view mirror. Mark the current route with painted chevrons, a map and equivalent directions in the HUD. Put the long instructions behind **Help**, with the shift clock stopped.
+- **Proposed, for a later piece:** Use the plain-data road graph for additional routes once the lead proposes how players learn them and how progression works.
+- **Measured scene budget:** With optional art, 14 traffic slots and five viewport sizes, the Three.js frustum estimates peaked at 113 draw calls and 47,690 triangles. The mirror draws in the original scene pass.
 
 ## Not in version 1
 
