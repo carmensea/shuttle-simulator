@@ -72,10 +72,15 @@ export function createGame() {
       }
       if (state.paused) return;
       const stick = typeof direction === 'object' ? direction : undefined;
+      const touch = frame?.source === 'touch';
+      const x = stick?.x ?? 0;
+      const y = stick?.y ?? 0;
+      // Filter touch wobble without changing physical stick or button inputs.
+      const steer = touch ? Math.sign(x) * Math.max(0, Math.abs(x) - 0.12) / 0.88 : x;
       stepRun(state.run, {
-        steer: left === true || right === true ? Number(right === true) - Number(left === true) : stick?.x ?? 0,
-        up: up === true || (stick?.y ?? 0) < -0.14,
-        down: down === true || (stick?.y ?? 0) > 0.14,
+        steer: left === true || right === true ? Number(right === true) - Number(left === true) : steer,
+        up: up === true || y < -0.14,
+        down: down === true || y > (touch ? 0.30 : 0.14),
         gas: gas === true,
       }, design.globals);
     },

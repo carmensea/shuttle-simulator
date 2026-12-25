@@ -44,11 +44,28 @@ export function mountTouchControls(send: Send) {
   const element = document.querySelector<HTMLElement>('#preview-controls')!;
   element.hidden = false;
   const actions: Actions = {};
-  for (const target of element.querySelectorAll<HTMLButtonElement>('button[data-action]')) {
-    const action = target.dataset.action!;
+  const joystick = element.querySelector<HTMLElement>('#drive-joystick')!;
+  const gas = element.querySelector<HTMLButtonElement>('[data-action="gas"]')!;
+  function setDirection(x: number, y: number) {
+    actions.direction = { x, y };
+    joystick.style.setProperty('--stick-x', `${x * 36}px`);
+    joystick.style.setProperty('--stick-y', `${y * 36}px`);
+  }
+
+  function updateDirection(event: PointerEvent) {
+    const box = joystick.getBoundingClientRect();
+    const radius = box.width / 2;
+    const x = event.clientX - (box.left + radius);
+    const y = event.clientY - (box.top + radius);
+    const scale = Math.max(radius, Math.hypot(x, y));
+    setDirection(x / scale, y / scale);
+  }
+
+  for (const target of [joystick, gas]) {
     let active: number | null = null;
     const release = () => {
-      actions[action] = false;
+      if (target === joystick) setDirection(0, 0);
+      else actions.gas = false;
       delete target.dataset.held;
     };
     target.addEventListener('pointerdown', (event) => {
@@ -56,10 +73,18 @@ export function mountTouchControls(send: Send) {
       event.preventDefault();
       active = event.pointerId;
       target.setPointerCapture(active);
-      actions[action] = true;
+      if (target === joystick) updateDirection(event);
+      else actions.gas = true;
       target.dataset.held = 'true';
       send('touch', actions);
     }, { signal });
+    if (target === joystick) {
+      target.addEventListener('pointermove', (event) => {
+        if (active !== event.pointerId) return;
+        updateDirection(event);
+        send('touch', actions);
+      }, { signal });
+    }
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
       target.addEventListener(type, (event) => {
         if (active !== event.pointerId) return;
@@ -86,13 +111,14 @@ export function mountTouchControls(send: Send) {
             !Array.from(event.touches).some((touch) => touch.target instanceof Node && target.contains(touch.target)))) drop();
       }, { signal });
     }
-    // Native button activation also works with a keyboard or assistive technology.
-    target.addEventListener('click', (event) => {
-      if (event.detail !== 0) return;
-      send('touch', { ...actions, [action]: true });
-      send('touch', actions);
-    }, { signal });
   }
+
+  // Native button activation also works with a keyboard or assistive technology.
+  gas.addEventListener('click', (event) => {
+    if (event.detail !== 0) return;
+    send('touch', { ...actions, gas: true });
+    send('touch', actions);
+  }, { signal });
 
   return () => abort.abort();
 }

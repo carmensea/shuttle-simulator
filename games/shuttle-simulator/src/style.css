@@ -103,8 +103,12 @@ button:disabled { opacity: 0.7; cursor: default; }
 
 #preview-controls { display: none; }
 
-/* On phones the arrows explain themselves; keep the road clear. */
+.touch-help { display: none; }
+
+/* On phones the joystick shows its own directions; keep the road clear. The text still describes the controls. */
 @media (hover: none) and (pointer: coarse) {
+  .touch-help { display: inline; }
+  .desktop-directions, .desk-help { display: none; }
   #controls-help { display: none; }
 }
 
@@ -121,27 +125,51 @@ button:disabled { opacity: 0.7; cursor: default; }
     z-index: 3;
   }
 
-  #preview-controls button {
+  #preview-controls button, #drive-joystick {
     pointer-events: auto;
     touch-action: none;
     background: #171f26;
   }
 
-  .arrow-pad {
-    display: grid;
-    grid-template-areas:
-      ". up ."
-      "left . right"
-      ". down .";
-    grid-template-columns: repeat(3, 44px);
-    gap: 3px;
+  #drive-joystick {
+    position: relative;
+    inline-size: 120px;
+    block-size: 120px;
+    border: 2px solid #a8b6c0;
+    border-radius: 50%;
   }
 
-  .arrow-pad button { padding: 0; font-size: 1.4rem; }
-  .arrow-pad [data-action="up"] { grid-area: up; }
-  .arrow-pad [data-action="left"] { grid-area: left; }
-  .arrow-pad [data-action="right"] { grid-area: right; }
-  .arrow-pad [data-action="down"] { grid-area: down; }
+  .joystick-directions {
+    position: absolute;
+    inset: 2px;
+    display: grid;
+    grid-template-areas: ". up ." "left . right" ". down .";
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    font-size: 1.25rem;
+    place-items: center;
+    pointer-events: none;
+  }
+
+  .joystick-directions span:nth-child(1) { grid-area: up; }
+  .joystick-directions span:nth-child(2) { grid-area: left; }
+  .joystick-directions span:nth-child(3) { grid-area: right; }
+  .joystick-directions span:nth-child(4) { grid-area: down; }
+
+  .joystick-knob {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    inline-size: 42px;
+    block-size: 42px;
+    border: 2px solid #a8b6c0;
+    border-radius: 50%;
+    background: #404d58;
+    pointer-events: none;
+    transform: translate(-50%, -50%) translate(var(--stick-x, 0px), var(--stick-y, 0px));
+  }
+
+  #drive-joystick[data-held] .joystick-knob { background: #f2ca75; }
+
   #preview-controls [data-action="gas"] { min-width: 60px; min-height: 60px; }
   #preview-controls button[data-held] { background: #f2ca75; color: #171f26; }
 }

@@ -20,7 +20,7 @@ async function start() {
   for (const type of ['touchstart', 'touchmove'] as const) {
     document.addEventListener(type, (event) => {
       // Touch events retain their starting target when the finger leaves the control.
-      if (event.target instanceof Element && event.target.closest('#game, #preview-controls button')) {
+      if (event.target instanceof Element && event.target.closest('#game, #preview-controls button, #drive-joystick')) {
         event.preventDefault();
       }
     }, { capture: true, passive: false });

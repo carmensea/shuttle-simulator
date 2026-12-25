@@ -147,7 +147,7 @@ export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): voi
 }
 
 export function routeHint(state: RunState): string {
-  if (state.phase === 'ready') return 'Press Up, Down or Gas to start. Stop in the marked pick-up bay.';
+  if (state.phase === 'ready') return 'Start driving, then stop in the marked pick-up bay.';
   if (state.phase === 'complete') return 'Passenger dropped off. Restart to drive again.';
   const { van } = state;
   if (inZone(van, state.phase === 'pickup' ? PICKUP : AIRPORT)) {

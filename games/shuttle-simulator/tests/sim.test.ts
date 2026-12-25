@@ -211,7 +211,7 @@ describe('fixed-step shuttle run', () => {
 });
 
 describe('SDK game module', () => {
-  it('drives from the hosted D-pad vector and tunes cruise independently of top speed', async () => {
+  it('drives from the hosted joystick vector and tunes cruise independently of top speed', async () => {
     const game = createGame();
     const host = { rng: new SeededRng(1) } as unknown as HostApi;
     const design = levelDesignSchema.parse({ globals: { 'van.cruisefraction': 0.4, 'traffic.count': 0 } });
@@ -222,6 +222,42 @@ describe('SDK game module', () => {
     touch({ direction: { x: -1, y: 1 }, gas: true, up: true });
     expect(game.state().run.van.speed).toBeLessThan(tuning['van.topspeed'] * 0.4);
     expect(game.state().run.van.yaw).toBeLessThan(0);
+  });
+
+  it('ignores small joystick movement, steers proportionally, and coasts when centred', async () => {
+    const game = createGame();
+    const host = { rng: new SeededRng(1) } as unknown as HostApi;
+    const design = levelDesignSchema.parse({ globals: { 'traffic.count': 0 } });
+    await game.module.mount(host, design);
+    const holdStick = (x: number, y: number, gas = false) => {
+      for (let i = 0; i < 15; i++) {
+        game.step({ tick: 0, playerIndex: 0, source: 'touch', actions: { direction: { x, y }, gas } });
+      }
+    };
+    const van = game.state().run.van;
+
+    holdStick(0.06, -0.08);
+    expect(game.state().run.phase).toBe('ready');
+    holdStick(0.4, -0.65);
+    expect(van.speed).toBeGreaterThan(0);
+    expect(van.steering).toBeGreaterThan(0);
+    expect(van.steering).toBeLessThan(0.4);
+    const partial = van.steering;
+    const cruise = van.speed;
+    holdStick(0.85, 0.22, true);
+    expect(van.speed).toBeGreaterThan(cruise);
+    expect(van.steering).toBeGreaterThan(partial);
+
+    const boosted = van.speed;
+    holdStick(0, 0);
+    expect(van.speed).toBeGreaterThan(0);
+    expect(van.speed).toBeLessThan(boosted);
+    expect(van.steering).toBe(0);
+    holdStick(0.06, 0.2);
+    expect(van.steering).toBe(0);
+
+    for (let i = 0; i < 4; i++) holdStick(0.3, 0.7, true);
+    expect(van.speed).toBeLessThan(0);
   });
 
   it('applies tuning live, suspends the run, and restarts with the best time and seed', async () => {

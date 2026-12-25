@@ -62,7 +62,7 @@ export function createHud(command: (action: 'pause' | 'restart') => void) {
         (run.elapsedTicks - run.lastCrashTick) * FIXED_DT > 1.2;
 
       const announcement = paused ? 'Paused.' : {
-        ready: 'Ready. Press Up, Down or Gas to start.',
+        ready: 'Ready. Start driving, then stop at the pick-up bay.',
         pickup: 'Van started. Stop at the pick-up bay.',
         airport: 'Passenger aboard. Stop at the airport bay.',
         complete: `Run complete in ${timeText(run.elapsedTicks)}. Crashes ${run.crashes}. Best ${timeText(run.bestTicks ?? run.elapsedTicks)}.`,

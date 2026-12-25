@@ -23,7 +23,9 @@
           <button id="restart" type="button" disabled>Restart</button>
         </div>
         <p id="controls-help">
-          Up cruises, Down slows and backs up, Left and Right steer. Hold Gas to speed up. Release all to coast.
+          <span class="touch-help">Hold a spot on the joystick or drag it. Up cruises, down slows and backs up, and sideways steers.</span>
+          <span class="desktop-directions">Up cruises, Down slows and backs up, Left and Right steer.</span>
+          Hold Gas to speed up. Release to coast.
           <span class="desk-help">
             <span>Keyboard · Arrows or WASD. Shift for Gas, P to pause, R to restart.</span>
             <span>Controller · D-pad or left stick. South button or right trigger for Gas, Start to pause.</span>
@@ -37,11 +39,11 @@
       <span id="airport-label" class="badge marker" hidden aria-hidden="true">Airport</span>
 
       <div id="preview-controls" role="group" aria-label="Touch driving controls" hidden>
-        <div class="arrow-pad">
-          <button type="button" data-action="up" aria-label="Up"><span aria-hidden="true">↑</span></button>
-          <button type="button" data-action="left" aria-label="Left"><span aria-hidden="true">←</span></button>
-          <button type="button" data-action="right" aria-label="Right"><span aria-hidden="true">→</span></button>
-          <button type="button" data-action="down" aria-label="Down"><span aria-hidden="true">↓</span></button>
+        <div id="drive-joystick" role="group" aria-label="Driving joystick" aria-describedby="controls-help">
+          <span class="joystick-directions" aria-hidden="true">
+            <span>↑</span><span>←</span><span>→</span><span>↓</span>
+          </span>
+          <span class="joystick-knob" aria-hidden="true"></span>
         </div>
         <button type="button" data-action="gas">Gas</button>
       </div>

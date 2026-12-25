@@ -8,7 +8,7 @@ async function boot(page: Page) {
 
 const snapshot = (page: Page) => page.evaluate(() => JSON.parse(window.render_game_to_text?.() ?? '{}'));
 const advance = (page: Page, ms: number) => page.evaluate((duration) => window.advanceTime?.(duration), ms);
-const ready = 'Ready. Press Up, Down or Gas to start.';
+const ready = 'Ready. Start driving, then stop at the pick-up bay.';
 
 test('boots and renders, drives from the keyboard, and can pause and restart', async ({ page }, testInfo) => {
   test.setTimeout(90_000);
@@ -142,16 +142,13 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
   test.describe(`touch at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
 
-    test('fits the controls, accepts two arrows together, and releases lost touches', async ({ page }) => {
+    test('fits the controls and supports hold, drag, Gas and release', async ({ page }) => {
       test.setTimeout(90_000);
       await boot(page);
       const gas = page.getByRole('button', { name: 'Gas' });
-      const up = page.getByRole('button', { name: 'Up', exact: true });
-      const down = page.getByRole('button', { name: 'Down', exact: true });
-      const left = page.getByRole('button', { name: 'Left', exact: true });
-      const right = page.getByRole('button', { name: 'Right', exact: true });
+      const stick = page.getByRole('group', { name: 'Driving joystick' });
       const boxes = [];
-      for (const control of [gas, up, down, left, right, page.locator('#pause'), page.locator('#restart')]) {
+      for (const control of [gas, stick, page.locator('#pause'), page.locator('#restart')]) {
         await expect(control).toBeInViewport({ ratio: 1 });
         const box = (await control.boundingBox())!;
         expect(box.width).toBeGreaterThanOrEqual(44);
@@ -164,76 +161,68 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
         boxes.push(box);
       }
       const hud = (await page.locator('#hud').boundingBox())!;
-      for (const box of boxes.slice(0, 5)) {
+      for (const box of boxes.slice(0, 2)) {
         expect(box.y).toBeGreaterThan(hud.y + hud.height);
         expect(box.x + box.width <= viewport.width / 2 || box.x >= viewport.width / 2).toBe(true);
       }
-      const gasBox = (await gas.boundingBox())!;
-      const upBox = (await up.boundingBox())!;
-      const leftBox = (await left.boundingBox())!;
+      const [gasBox, stickBox] = boxes;
       const cdp = await page.context().newCDPSession(page);
-      await cdp.send('Input.dispatchTouchEvent', {
-        type: 'touchStart',
-        touchPoints: [
-          { id: 1, x: upBox.x + upBox.width / 2, y: upBox.y + upBox.height / 2 },
-          { id: 2, x: leftBox.x + leftBox.width / 2, y: leftBox.y + leftBox.height / 2 },
-        ],
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { id: number; x: number; y: number }[]) =>
+        cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+      const stickAt = (x: number, y: number) => ({
+        id: 1,
+        x: stickBox.x + stickBox.width * (0.5 + x / 2),
+        y: stickBox.y + stickBox.height * (0.5 + y / 2),
       });
-      await expect(up).toHaveAttribute('data-held', 'true');
-      await expect(left).toHaveAttribute('data-held', 'true');
+      const gasPoint = { id: 2, x: gasBox.x + gasBox.width / 2, y: gasBox.y + gasBox.height / 2 };
+      const van = async () => (await snapshot(page)).state.run.van;
+
+      await touch('touchStart', [stickAt(-0.45, -0.65)]);
+      await expect(stick).toHaveAttribute('data-held', 'true');
       await advance(page, 600);
-      const driving = await snapshot(page);
-      expect(driving.state.run.phase).toBe('pickup');
-      expect(driving.state.run.van.speed).toBeGreaterThan(1);
-      expect(driving.state.run.van.yaw).toBeLessThan(0);
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await advance(page, 400);
-      expect((await snapshot(page)).state.run.van.speed).toBeLessThan(driving.state.run.van.speed);
-      // A finger lift whose pointerup never arrives must still release Gas.
-      const speedNow = async () => (await snapshot(page)).state.run.van.speed as number;
-      await cdp.send('Input.dispatchTouchEvent', {
-        type: 'touchStart',
-        touchPoints: [{ id: 4, x: gasBox.x + gasBox.width / 2, y: gasBox.y + gasBox.height / 2 }],
-      });
-      await advance(page, 300);
+      const cruising = await van();
+      expect(cruising.speed).toBeGreaterThan(1);
+      expect(cruising.yaw).toBeLessThan(0);
+      expect(cruising.steering).toBeLessThan(0);
+      expect(cruising.steering).toBeGreaterThan(-0.6);
+
+      await touch('touchEnd', []);
+      await expect(stick).not.toHaveAttribute('data-held');
+      await touch('touchStart', [stickAt(0, 0)]);
+      await touch('touchMove', [stickAt(0.9, 0.2)]);
+      await touch('touchStart', [stickAt(0.9, 0.2), gasPoint]);
       await expect(gas).toHaveAttribute('data-held', 'true');
+      await advance(page, 350);
+      const boosting = await van();
+      expect(boosting.speed).toBeGreaterThan(cruising.speed);
+      expect(boosting.steering).toBeGreaterThan(0.75);
+
+      // A lost touch must release both controls even if no pointerup arrives.
       await page.evaluate(() => window.dispatchEvent(new TouchEvent('touchend')));
+      await expect(stick).not.toHaveAttribute('data-held');
       await expect(gas).not.toHaveAttribute('data-held');
-      await advance(page, 100);
-      const released = await speedNow();
+      await expect(stick.locator('.joystick-knob')).toHaveCSS('--stick-x', '0px');
       await advance(page, 300);
-      expect(await speedNow()).toBeLessThan(released);
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      const downBox = (await down.boundingBox())!;
-      await cdp.send('Input.dispatchTouchEvent', {
-        type: 'touchStart',
-        touchPoints: [{ id: 3, x: downBox.x + downBox.width / 2, y: downBox.y + downBox.height / 2 }],
-      });
+      expect((await van()).speed).toBeLessThan(boosting.speed);
+      await touch('touchEnd', []);
+
+      await touch('touchStart', [stickAt(0, 0.85)]);
       await advance(page, 1_000);
-      expect(await speedNow()).toBeLessThan(0);
-      await expect(down).toHaveAttribute('data-held', 'true');
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await expect(down).not.toHaveAttribute('data-held');
+      expect((await van()).speed).toBeLessThan(0);
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await expect(stick).not.toHaveAttribute('data-held');
+      await advance(page, 300);
+      expect((await van()).steering).toBe(0);
+      await touch('touchEnd', []);
+
       await page.getByRole('button', { name: 'Pause' }).tap();
       await advance(page, 50);
       await expect(page.getByRole('status')).toHaveText('Paused.');
       await page.getByRole('button', { name: 'Restart' }).tap();
       await advance(page, 50);
       await expect(page.getByRole('status')).toHaveText(ready);
-      const rightBox = (await right.boundingBox())!;
-      await cdp.send('Input.dispatchTouchEvent', {
-        type: 'touchStart',
-        touchPoints: [
-          { id: 5, x: gasBox.x + gasBox.width / 2, y: gasBox.y + gasBox.height / 2 },
-          { id: 6, x: rightBox.x + rightBox.width / 2, y: rightBox.y + rightBox.height / 2 },
-        ],
-      });
-      await advance(page, 500);
-      expect((await snapshot(page)).state.run.van.yaw).toBeGreaterThan(0);
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await page.getByRole('button', { name: 'Restart' }).tap();
-      await advance(page, 50);
-      await down.focus();
+
+      await gas.focus();
       await page.keyboard.press('Enter');
       await advance(page, 50);
       expect((await snapshot(page)).state.run.phase).toBe('pickup');
@@ -267,7 +256,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
         const hud = document.querySelector('#goal')!;
         const canceled = (target: Element, type: string) =>
           !target.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
-        const driving = [...document.querySelectorAll('#game, #preview-controls button, .arrow-pad span')];
+        const driving = [...document.querySelectorAll('#game, #preview-controls button, #drive-joystick, #drive-joystick span')];
         return {
           selectionDisabled: [hud, ...driving].every((target) => getComputedStyle(target).userSelect === 'none'),
           nativeEventsBlocked: ['selectstart', 'contextmenu', 'dragstart'].every((type) => canceled(hud, type)),
