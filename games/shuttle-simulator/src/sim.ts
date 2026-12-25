@@ -151,7 +151,7 @@ export function routeHint(state: RunState): string {
   if (state.phase === 'complete') return 'Passenger dropped off. Restart to drive again.';
   const { van } = state;
   if (inZone(van, state.phase === 'pickup' ? PICKUP : AIRPORT)) {
-    return van.speed < 0 ? 'Hold Up to slow. Release when you stop.' : 'Hold Down to slow. Release when you stop.';
+    return van.speed < 0 ? 'In bay. Hold Up to slow, then release.' : 'In bay. Hold Down to slow, then release.';
   }
   if (state.phase === 'pickup') {
     return van.z < PICKUP.z - PICKUP.depth / 2

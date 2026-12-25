@@ -2,7 +2,8 @@
 
 Shuttle Simulator is a 3D airport shuttle game about meeting a weekly passenger
 quota while managing customers, fatigue, fuel, and money. The current build
-includes a grey-box pick-up and airport drive in Open Game Maker.
+includes a first-person pick-up and airport drive from the shuttle's left-hand
+driver's seat in Open Game Maker. The shuttle cruises at about 45 km/h by default.
 
 Play with arrows or WASD and Shift for Gas, or use a controller's D-pad or left
 stick with the south button or right trigger for Gas. Phones use Open Game Maker’s floating joystick

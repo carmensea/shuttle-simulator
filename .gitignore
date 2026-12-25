@@ -2,6 +2,7 @@ node_modules/
 dist/
 private/
 assets-local/
+assets-library/
 CLAUDE.local.md
 .env*
 

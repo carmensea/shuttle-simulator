@@ -53,9 +53,11 @@ The main choice: a hotel trip earns money now but uses time the quota needs. A w
 - Up drives forward at cruise speed. Left and Right steer. Down slows forward motion, then immediately drives in reverse. Release the drive controls to coast to a stop.
 - Gas adds acceleration and raises the speed to the van's top speed, even when held on its own. Release Gas while holding Up to ease back to cruise. Down takes priority over Up and Gas.
 
+- Drive in first person from the left-hand driver's seat, with the windscreen frame, dashboard and steering wheel in view.
+
 ### Proposed
 
-- Chunky low-poly city, camera behind and above the van. One look for the whole game.
+- Chunky low-poly city. One look for the whole game.
 - Add a Talk control later, when passenger interactions are built.
 - Accessible from the start (WCAG 2.2 AA where it applies): anger is shown by face and icon as well as colour, text size and reduced motion are respected, timing bars have an easier setting, and no sound-only cues.
 
@@ -64,7 +66,7 @@ The main choice: a hotel trip earns money now but uses time the quota needs. A w
 Checked against aiur-team/open-game-maker, commit bcaa6339, 2026-12-24.
 
 - **It already uses Three.js.** Its 3D games run on Three.js 0.186.1 with Rapier physics, through its own SDK. We start from its `templates/game-3d`.
-- **The SDK already covers** follow camera, touch/keyboard/controller input, saves, sound, traffic path-finding, seeded randomness, and tuning sliders in the editor. We write the van handling, traffic, passengers, events and money.
+- **The SDK already covers** touch/keyboard/controller input, saves, sound, traffic path-finding, seeded randomness, and tuning sliders in the editor. We write the van handling, traffic, passengers, events and money.
 - **Build it as a native game, not through the external-game adapter.** The adapter gives an empty editor and no scenarios or replays. Native keeps the sliders, which is how the owner can tune the game without code.
 - **Own folder, their layout.** `gm instance init` layout with `games/shuttle-simulator/`, so the game can later move into everdred's private games repo, or run on our own copy of Open Game Maker.
 - **Core packages are not on npm.** Pin one Open Game Maker commit and use packages built from it.

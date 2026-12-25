@@ -107,6 +107,9 @@ p { margin: 0.18rem 0; }
 @media (hover: none) and (pointer: coarse) {
   .touch-help { display: inline; }
   .desktop-directions, .desk-help { display: none; }
+}
+
+@media (hover: none) and (pointer: coarse), (max-height: 420px), (max-width: 420px) {
   #controls-help {
     position: absolute;
     width: 1px;

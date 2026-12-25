@@ -9,11 +9,16 @@ import {
 import { MAX_CARS, trafficPoses, type RunState } from './sim.js';
 import type { Tuning } from './tuning.js';
 
+// Vehicle coordinates in metres. The model faces +Z, so its left is +X.
+const SHUTTLE = { length: 4.15, width: 1.65, height: 2.05 };
+const DRIVER_EYE = { x: SHUTTLE.width * 0.25, y: 1.63, z: 0.55 };
+const VIEW_PITCH = 6 * Math.PI / 180;
+
 export function createScene() {
   const scene = new Scene();
   scene.background = new Fog(0xaab8bf, 55, 145).color;
   scene.fog = new Fog(scene.background, 55, 145);
-  const camera = new PerspectiveCamera(48, 1, 0.15, 155);
+  const camera = new PerspectiveCamera(53, 1, 0.06, 155);
   const geometry = new BoxGeometry();
   const materials = new Map<number, MeshLambertMaterial>();
 
@@ -91,24 +96,57 @@ export function createScene() {
   box(passenger, 0, 1.39, 0, 0.31, 0.34, 0.31, 0xd1c1a9);
   scene.add(passenger);
 
-  function vehicle(color: number, shuttle: boolean) {
+  const van = new Group();
+  scene.add(van);
+  camera.position.set(DRIVER_EYE.x, DRIVER_EYE.y, DRIVER_EYE.z);
+  camera.rotation.set(-VIEW_PITCH, Math.PI, 0, 'YXZ');
+  van.add(camera);
+
+  const windscreenZ = SHUTTLE.length / 2 - 0.25;
+  const cockpitTrim = 0x303940;
+  const dashHeight = 1.12;
+  const headerHeight = 0.13;
+  box(van, 0, dashHeight - 0.11, windscreenZ - 0.17, SHUTTLE.width, 0.22, 0.52, cockpitTrim);
+  box(van, 0, SHUTTLE.height - headerHeight / 2, windscreenZ, SHUTTLE.width, headerHeight, 0.13, cockpitTrim);
+  for (const side of [-1, 1]) {
+    const pillarHeight = SHUTTLE.height - headerHeight - dashHeight;
+    box(van, side * (SHUTTLE.width / 2 - 0.04), dashHeight + pillarHeight / 2, windscreenZ,
+      0.08, pillarHeight, 0.13, cockpitTrim);
+  }
+
+  const wheel = new Group();
+  wheel.position.set(DRIVER_EYE.x, 1.17, windscreenZ - 0.49);
+  van.add(wheel);
+  const rimRadius = 0.18;
+  const rimSegments = 8;
+  for (let i = 0; i < rimSegments; i++) {
+    const angle = (i + 0.5) * 2 * Math.PI / rimSegments;
+    const segment = box(wheel, Math.cos(angle) * rimRadius, Math.sin(angle) * rimRadius, 0,
+      0.042, 2 * rimRadius * Math.tan(Math.PI / rimSegments), 0.046, 0x20282e);
+    segment.rotation.z = angle;
+  }
+  box(wheel, 0, 0, 0, 0.36, 0.045, 0.036, 0x20282e);
+  box(wheel, 0, -0.08, 0, 0.05, 0.19, 0.036, 0x20282e);
+  box(wheel, 0, 0, -0.024, 0.11, 0.085, 0.05, 0x4b565c);
+
+  function trafficVehicle(color: number) {
     const group = new Group();
-    box(group, 0, 0.48, 0, 1.7, 0.63, shuttle ? 2.65 : 2.37, color);
-    box(group, 0, 0.99, shuttle ? 0.18 : 0.13, 1.56, shuttle ? 0.88 : 0.5, shuttle ? 2.16 : 1.25, 0x465864);
-    box(group, 0, shuttle ? 1.48 : 1.27, shuttle ? 0.18 : 0.13, 1.6, 0.12, shuttle ? 2.2 : 1.28, color);
+    box(group, 0, 0.48, 0, 1.7, 0.63, 2.37, color);
+    box(group, 0, 0.99, 0.13, 1.56, 0.5, 1.25, 0x465864);
+    box(group, 0, 1.27, 0.13, 1.6, 0.12, 1.28, color);
     for (const x of [-0.67, 0.67]) {
       for (const z of [-0.79, 0.79]) box(group, x, 0.2, z, 0.39, 0.4, 0.46, 0x25282a);
-      box(group, x, 0.6, shuttle ? 1.34 : 1.20, 0.21, 0.14, 0.07, 0xb65446);
+      box(group, x, 0.6, 1.20, 0.21, 0.14, 0.07, 0xb65446);
     }
     scene.add(group);
     return group;
   }
-  const van = vehicle(0xe0ddd0, true);
-  const cars = Array.from({ length: MAX_CARS }, (_, i) => vehicle([0x9b6658, 0x5c7586, 0x818388][i % 3]!, false));
+  const cars = Array.from({ length: MAX_CARS }, (_, i) => trafficVehicle([0x9b6658, 0x5c7586, 0x818388][i % 3]!));
 
+  const eyeWorld = new Vector3();
   const projected = new Vector3();
   function labelPosition(anchor: Vector3) {
-    if (camera.position.distanceToSquared(anchor) > 75 ** 2) return null;
+    if (eyeWorld.distanceToSquared(anchor) > 75 ** 2) return null;
     projected.copy(anchor).project(camera);
     if (projected.z < -1 || projected.z > 1 || Math.abs(projected.x) > 0.87 || Math.abs(projected.y) > 0.83) return null;
     return { x: (projected.x + 1) * 50, y: (1 - projected.y) * 50 };
@@ -119,13 +157,14 @@ export function createScene() {
     camera,
     resize(width: number, height: number) {
       camera.aspect = width / Math.max(1, height);
-      camera.fov = clamp(2 * Math.atan(Math.tan(23 * Math.PI / 180) / Math.min(1, camera.aspect)) * 180 / Math.PI, 46, 83);
+      camera.fov = clamp(2 * Math.atan(Math.tan(26.5 * Math.PI / 180) / Math.min(1, camera.aspect)) * 180 / Math.PI, 53, 108);
       camera.updateProjectionMatrix();
     },
     sync(state: RunState, tuning: Tuning) {
       const { x, z, yaw } = state.van;
       van.position.set(x, 0, z);
-      van.rotation.y = -yaw;
+      van.rotation.y = Math.PI - yaw;
+      wheel.rotation.z = state.van.steering * Math.PI / 2;
       const traffic = trafficPoses(state, tuning);
       for (const [i, mesh] of cars.entries()) {
         const car = traffic[i];
@@ -136,12 +175,7 @@ export function createScene() {
         }
       }
       passenger.visible = state.phase === 'ready' || state.phase === 'pickup';
-      // The camera rides behind the van. Its pose has no impact or speed effects.
-      const sin = Math.sin(yaw);
-      const cos = Math.cos(yaw);
-      camera.position.set(x - sin * 9, 5.2, z + cos * 9);
-      camera.lookAt(x + sin * 6, 0.75, z - cos * 6);
-      camera.updateMatrixWorld();
+      camera.getWorldPosition(eyeWorld);
       return {
         pickup: passenger.visible ? labelPosition(pickupLabel) : null,
         airport: state.phase === 'airport' || state.phase === 'complete' ? labelPosition(airportLabel) : null,

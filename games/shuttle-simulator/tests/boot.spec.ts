@@ -138,6 +138,32 @@ test('accepts D-pad, left stick, both Gas bindings and Start from a standard con
   await expect(page.getByRole('status')).not.toHaveText('Paused.');
 });
 
+for (const viewport of [
+  { width: 1280, height: 720 },
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+  { width: 844, height: 390 },
+  { width: 667, height: 375 },
+]) {
+  test.describe(`opening view at ${viewport.width} × ${viewport.height}`, () => {
+    const phone = viewport.width !== 1280;
+    test.use({ viewport, hasTouch: phone, isMobile: phone });
+
+    test('shows the pick-up label clear of the HUD and lower control area', async ({ page }) => {
+      test.setTimeout(90_000);
+      await boot(page);
+      const label = page.locator('#pickup-label');
+      await expect(label).toBeInViewport({ ratio: 1 });
+      const marker = (await label.boundingBox())!;
+      const hud = (await page.locator('#hud').boundingBox())!;
+      const overlapsHud = marker.x < hud.x + hud.width && marker.x + marker.width > hud.x &&
+        marker.y < hud.y + hud.height && marker.y + marker.height > hud.y;
+      expect(overlapsHud).toBe(false);
+      expect(marker.y + marker.height).toBeLessThan(viewport.height / 2);
+    });
+  });
+}
+
 for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 667, height: 375 }]) {
   test.describe(`touch at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });

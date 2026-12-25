@@ -267,7 +267,7 @@ describe('SDK game module', () => {
     const step = (actions: ActionFrame['actions']) => game.step({ tick: 0, playerIndex: 0, source: 'keyboard', actions });
     expect(instance.applyDesign(levelDesignSchema.parse({ globals: { 'van.topspeed': 10 } }), [])).toBe('live');
     expect(game.tuning()['van.topspeed']).toBe(10);
-    expect(game.tuning()['van.cruisefraction']).toBe(0.6);
+    expect(game.tuning()['van.cruisefraction']).toBe(0.75);
     step({ gas: true });
     step({ pause: true });
     step({ pause: true, gas: true });
