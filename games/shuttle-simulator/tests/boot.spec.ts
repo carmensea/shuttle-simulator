@@ -101,6 +101,7 @@ for (const viewport of [{ width: 375, height: 667 }, { width: 667, height: 375 }
         expect(box.width).toBeGreaterThanOrEqual(44);
         expect(box.height).toBeGreaterThanOrEqual(44);
       }
+      expect(await page.evaluate(() => getComputedStyle(document.body).userSelect)).toBe('none');
       const gasBox = (await gas.boundingBox())!;
       const stickBox = (await stick.boundingBox())!;
       const cdp = await page.context().newCDPSession(page);
@@ -119,6 +120,21 @@ for (const viewport of [{ width: 375, height: 667 }, { width: 667, height: 375 }
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await advance(page, 400);
       expect((await snapshot(page)).state.run.van.speed).toBeLessThan(driving.state.run.van.speed);
+      // A finger lift whose pointerup never arrives must still release the pedal.
+      const speedNow = async () => (await snapshot(page)).state.run.van.speed as number;
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ id: 4, x: gasBox.x + gasBox.width / 2, y: gasBox.y + gasBox.height / 2 }],
+      });
+      await advance(page, 300);
+      await expect(gas).toHaveAttribute('data-held', 'true');
+      await page.evaluate(() => window.dispatchEvent(new TouchEvent('touchend')));
+      await expect(gas).not.toHaveAttribute('data-held');
+      await advance(page, 100);
+      const released = await speedNow();
+      await advance(page, 300);
+      expect(await speedNow()).toBeLessThan(released);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       const brakeBox = (await brake.boundingBox())!;
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchStart',

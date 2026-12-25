@@ -6,7 +6,14 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; }
+body {
+  margin: 0;
+  /* A long press on a pedal must not start iOS text selection or its callout. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
 main { display: flow-root; min-height: 100dvh; }
 [hidden] { display: none !important; }
 
