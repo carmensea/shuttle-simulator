@@ -54,7 +54,7 @@ test('boots and renders, drives from the keyboard, and can pause and restart', a
   await expect(page.locator('#time')).toHaveText('5:00');
 
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Restart' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Restart day' })).toBeFocused();
   await page.keyboard.press('Space');
   await advance(page, 50);
   await expect(requests(page)).toBeVisible();
@@ -178,8 +178,9 @@ for (const viewport of [
       await boot(page, false);
       await expect(requests(page)).toBeVisible();
       await expect(page.locator('#preview-controls')).toBeHidden();
-      const rides = menu(page).getByRole('button');
-      await expect(rides).toHaveCount(4);
+      const rides = menu(page).getByRole('button', { name: /^(Airport|Hotel)/ });
+      await expect(rides).toHaveCount(5);
+      await expect(menu(page).locator('#menu-progress')).toContainText('Airport passengers this week: 0 of 200');
       await expect(rides.filter({ hasText: /^Hotel .*\$/ }).first()).toBeVisible();
       for (const button of await rides.all()) {
         await expect(button).toBeInViewport({ ratio: 1 });
@@ -324,7 +325,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       await expect(menuStatus(page)).toContainText('Paused.');
       await expect(gas).toBeHidden();
       await expect(page.getByRole('button', { name: 'Pause', exact: true })).toHaveCount(0);
-      const restart = page.getByRole('button', { name: 'Restart', exact: true });
+      const restart = page.getByRole('button', { name: 'Restart day', exact: true });
       await expect(restart).toHaveCount(1);
       await expect(page.locator('.run-actions:not(#menu-choices)')).toHaveAttribute('inert', '');
       await expect(page.locator('.run-actions:not(#menu-choices)')).toHaveAttribute('aria-hidden', 'true');
@@ -458,4 +459,21 @@ test('moves and selects a ride from a controller', async ({ page }) => {
   }).toBe('hotel');
   await pad([]);
   await expect(menu(page)).toBeHidden();
+});
+
+test('shows weekly progress and confirms a separate run reset', async ({ page }) => {
+  await boot(page, false);
+  await menu(page).getByRole('button', { name: 'Restart run…' }).click();
+  await advance(page, 17);
+  await expect(menu(page).getByRole('heading', { name: 'Restart the run?' })).toBeVisible();
+  await expect(menu(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await advance(page, 17);
+  await expect(requests(page)).toBeVisible();
+  await menu(page).getByRole('button', { name: 'Restart run…' }).click();
+  await advance(page, 17);
+  await menu(page).getByRole('button', { name: 'Confirm restart run' }).click();
+  await advance(page, 17);
+  await expect(requests(page)).toBeVisible();
+  await expect(menu(page).locator('#menu-progress')).toHaveText('Week 1 · Airport passengers this week: 0 of 200 · $0');
 });

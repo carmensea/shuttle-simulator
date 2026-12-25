@@ -27,7 +27,7 @@ export const manifest: GameManifest = {
     actions: {
       direction: 'stick', up: 'button', down: 'button', left: 'button', right: 'button',
       gas: 'button', brake: 'button', pause: 'button', restart: 'button',
-      nextDay: 'button', menuConfirm: 'button', menuBack: 'button',
+      nextDay: 'button', restartRun: 'button', confirmRestart: 'button', cancelRestart: 'button', menuConfirm: 'button', menuBack: 'button',
       ...Object.fromEntries(rideActions.map((action) => [action, 'button' as const])),
     },
     controls: {
@@ -73,7 +73,7 @@ export const manifest: GameManifest = {
   palette: { categories: [], items: [] },
   tools: [],
   gizmos: {},
-  saves: false,
+  saves: true,
   deterministic: true,
   overrides: { aliases: {}, retired: [] },
 };

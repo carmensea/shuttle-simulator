@@ -2,10 +2,11 @@ import { FIXED_DT } from '@gm/sdk/core';
 import { createMenu } from '@gm/sdk/menu';
 
 import { rideActions } from './manifest.js';
-import { destinationName, routeHint, type RunState } from './sim.js';
+import { balance, destinationName, routeHint, weeklyPassengers, weekOutcome, type RunState } from './sim.js';
+import { AIRPORT_QUOTA, WEEK_BONUS } from './tuning.js';
 
 type Marker = { x: number; y: number } | null;
-export type Command = 'pause' | 'restart' | 'nextDay' | typeof rideActions[number];
+export type Command = 'pause' | 'restart' | 'nextDay' | 'restartRun' | 'confirmRestart' | 'cancelRestart' | typeof rideActions[number];
 
 function clockText(ticks: number) {
   const seconds = Math.ceil(ticks / Math.round(1 / FIXED_DT));
@@ -27,6 +28,10 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
   const time = get('time');
   const crashes = get('crashes');
   const speed = get('speed');
+  const week = get('week-number');
+  const progress = get('week-progress');
+  const cash = get('cash');
+  const menuProgress = get('menu-progress');
   const live = get('announcement');
   const impact = get('impact');
   const dialog = get<HTMLDialogElement>('work-menu');
@@ -60,15 +65,15 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
     if (element.textContent !== value) element.textContent = value;
   }
 
-  function showScreen(run: RunState, paused: boolean) {
-    const nextScreen = paused ? 'pause' : run.phase;
+  function showScreen(run: RunState, paused: boolean, confirmingRestart: boolean) {
+    const nextScreen = confirmingRestart ? 'confirmRestart' : paused ? 'pause' : run.phase;
     if (screen === nextScreen && shownRun === run) return false;
     const wasOpen = dialog.open;
     screen = nextScreen;
     shownRun = run;
     menu?.dispose();
     menu = undefined;
-    const open = paused || run.phase === 'requests' || run.phase === 'complete';
+    const open = confirmingRestart || paused || run.phase === 'requests' || run.phase === 'complete';
     if (!open) {
       if (wasOpen) {
         dialog.close();
@@ -87,26 +92,43 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
     choices.replaceChildren();
     const remaining = clockText(run.durationTicks - run.elapsedTicks);
 
-    if (paused) {
+    const outcome = weekOutcome(run);
+    if (confirmingRestart) {
+      set(title, 'Restart the run?');
+      set(detail, 'This resets your week, passengers and money.');
+      add('Cancel', 'cancelRestart');
+      add('Confirm restart run', 'confirmRestart');
+    } else if (paused) {
       set(title, 'Paused');
       set(detail, `Day clock ${remaining}. Time is stopped.`);
       add('Resume', 'pause');
-      add('Restart', 'restart');
+      add('Restart day', 'restart');
+      add('Restart run…', 'restartRun');
     } else if (run.phase === 'complete') {
-      set(title, `Day ${run.day} complete`);
-      set(detail, `${run.result} ${summary(run)}.`);
-      add('Start next day', 'nextDay');
+      set(title, outcome === 'met' ? `Week ${run.week} quota met`
+        : outcome === 'missed' ? `Week ${run.week} quota missed` : `Day ${run.day} complete`);
+      const result = outcome === 'met' ? ` Quota payment $${WEEK_BONUS}.`
+        : outcome === 'missed' ? ' Run over.' : '';
+      const day = outcome ? `Day ${run.day} complete. ` : '';
+      set(detail, `${day}${run.result} ${summary(run)}.${result}`);
+      if (outcome !== 'missed') add(outcome === 'met' ? 'Start next week' : 'Start next day', 'nextDay');
+      if (!outcome) add('Restart day', 'restart');
+      add(outcome === 'missed' ? 'Start again…' : 'Restart run…', 'restartRun');
     } else {
       set(title, `Day ${run.day} ride requests`);
       const instructions = run.trips
         ? `${run.result} Choose your next ride.`
         : 'Choose a ride. Stop in the marked pick-up bay, then drive to the destination.';
-      set(detail, `Day clock ${remaining}. ${instructions}`);
+      const rules = !run.elapsedTicks && run.day === 1
+        ? ` Five days to reach the quota and earn $${WEEK_BONUS}. Missing it ends the run.` : '';
+      set(detail, `Day clock ${remaining}. ${instructions}${rules}`);
       for (const ride of run.requests) {
         const people = `${ride.passengers} ${ride.passengers === 1 ? 'passenger' : 'passengers'}`;
         const reward = ride.destination === 'hotel' ? ` · $${ride.pay}` : '';
         add(`${destinationName(ride.destination)} · ${people}${reward}`, rideActions[ride.slot]!);
       }
+      if (run.elapsedTicks) add('Restart day', 'restart');
+      add('Restart run…', 'restartRun');
     }
 
     if (!wasOpen) {
@@ -115,8 +137,8 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
     }
     menu = createMenu({
       root: dialog,
-      rootScreen: !paused,
-      onBack: paused ? () => command('pause') : undefined,
+      rootScreen: !paused && !confirmingRestart,
+      onBack: confirmingRestart ? () => command('cancelRestart') : paused ? () => command('pause') : undefined,
       getGamepads: () => {
         try {
           return navigator.getGamepads?.() ?? [];
@@ -130,7 +152,7 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
   }
 
   return {
-    update(run: RunState, paused: boolean, labels: Record<'pickup' | 'airport' | 'hotel', Marker>) {
+    update(run: RunState, paused: boolean, confirmingRestart: boolean, labels: Record<'pickup' | 'airport' | 'hotel', Marker>) {
       const stage = run.phase === 'dropoff' && run.active
         ? `${run.active.passengers} aboard · Drive to ${destinationName(run.active.destination)}`
         : 'Stop at pick-up';
@@ -140,16 +162,23 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
       set(crashes, String(run.crashes));
       const direction = run.van.speed < -0.05 ? 'Reverse · ' : '';
       set(speed, direction + Math.round(Math.abs(run.van.speed) * 3.6) + ' km/h');
+      const passengers = weeklyPassengers(run);
+      const money = `$${balance(run)}`;
+      set(week, String(run.week));
+      set(progress, `${passengers}/${AIRPORT_QUOTA}`);
+      set(cash, money);
+      const status = `Week ${run.week} · Airport passengers this week: ${passengers} of ${AIRPORT_QUOTA} · ${money}`;
+      set(menuProgress, status);
       const driving = run.phase === 'pickup' || run.phase === 'dropoff';
-      const menuOpen = paused || !driving;
+      const menuOpen = confirmingRestart || paused || !driving;
       pause.disabled = menuOpen;
       restart.disabled = menuOpen;
       impact.hidden = paused || !driving || run.lastCrashTick === null ||
         (run.elapsedTicks - run.lastCrashTick) * FIXED_DT > 1.2;
 
       const dayChanged = shownRun !== run;
-      if (showScreen(run, paused)) {
-        const announcement = dialog.open ? `${title.textContent}. ${detail.textContent}` : stage;
+      if (showScreen(run, paused, confirmingRestart)) {
+        const announcement = dialog.open ? `${title.textContent}. ${detail.textContent} ${status}` : stage;
         set(dialog.open ? get('menu-status') : live, announcement);
       } else if (!paused && driving && run.crashes > announcedCrash &&
         run.elapsedTicks - lastCrashAnnouncement >= 120) {

@@ -1,18 +1,19 @@
 import type { ActionFrame, GameModule } from '@ogm/contracts';
 
 import { manifest, rideActions } from './manifest.js';
-import { acceptRequest, createRun, stepRun, type RunState } from './sim.js';
+import { acceptRequest, advanceDay, createRun, restartDay, stepRun, weekOutcome, type RunState } from './sim.js';
 import { controls, DEFAULT_DESIGN, levelDesignSchema, type LevelDesign } from './tuning.js';
 
 interface GameSave {
   run: RunState;
   paused: boolean;
+  confirmingRestart: boolean;
   pauseHeld: boolean;
   restartHeld: boolean;
 }
 
 function newSave(seed: number, design = DEFAULT_DESIGN): GameSave {
-  return { run: createRun(seed, design.globals), paused: false, pauseHeld: false, restartHeld: false };
+  return { run: createRun(seed, design.globals), paused: false, confirmingRestart: false, pauseHeld: false, restartHeld: false };
 }
 
 export function createGame() {
@@ -20,8 +21,7 @@ export function createGame() {
   let design = DEFAULT_DESIGN;
 
   function restore(data: GameSave) {
-    // The previous grey-box snapshot had no work day or request list.
-    state = data.run.day === undefined ? newSave(data.run.seed, design) : structuredClone(data);
+    state = data.run.week === undefined ? newSave(data.run.seed, design) : structuredClone(data);
   }
 
   const module: GameModule<LevelDesign, GameSave> = {
@@ -67,8 +67,17 @@ export function createGame() {
       const pausePressed = pause === true && !state.pauseHeld;
       state.restartHeld = restart === true;
       state.pauseHeld = pause === true;
-      if (restartPressed) {
-        state.run = createRun(state.run.seed, design.globals, state.run.day);
+      if (state.confirmingRestart) {
+        if (frame?.actions.confirmRestart === true) state = newSave(state.run.seed, design);
+        else if (frame?.actions.cancelRestart === true) state.confirmingRestart = false;
+        return;
+      }
+      if (frame?.actions.restartRun === true) {
+        state.confirmingRestart = true;
+        return;
+      }
+      if (restartPressed && !weekOutcome(state.run)) {
+        state.run = restartDay(state.run, design.globals);
         state.paused = false;
         return;
       }
@@ -78,7 +87,7 @@ export function createGame() {
       }
       if (state.paused) return;
       if (state.run.phase === 'complete') {
-        if (frame?.actions.nextDay === true) state.run = createRun(state.run.seed, design.globals, state.run.day + 1);
+        if (frame?.actions.nextDay === true) state.run = advanceDay(state.run, design.globals);
         return;
       }
       if (state.run.phase === 'requests') {

@@ -4,7 +4,7 @@ import {
   AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone,
   lanePose, lanes, vanRadius, type Lane, type Point,
 } from './city.js';
-import { DEFAULT_DESIGN, type Tuning } from './tuning.js';
+import { AIRPORT_QUOTA, DEFAULT_DESIGN, WEEK_BONUS, WEEK_DAYS, type Tuning } from './tuning.js';
 
 const STOP_SPEED = 0.45;
 export const MAX_CARS = 14;
@@ -41,6 +41,9 @@ const destinations = { airport: AIRPORT, hotel: HOTEL };
 export interface RunState {
   seed: number;
   day: number;
+  week: number;
+  priorAirportPeople: number;
+  openingMoney: number;
   phase: 'requests' | 'pickup' | 'dropoff' | 'complete';
   durationTicks: number;
   requests: RideRequest[];
@@ -57,13 +60,22 @@ export interface RunState {
   traffic: TrafficCar[];
 }
 
-export function createRun(seed: number, tuning = DEFAULT_DESIGN.globals, day = 1): RunState {
-  const daySeed = seed ^ Math.imul(day - 1, 0x9e3779b9);
+export function createRun(
+  seed: number,
+  tuning = DEFAULT_DESIGN.globals,
+  day = 1,
+  { week = 1, priorAirportPeople = 0, openingMoney = 0 }: Partial<
+    Pick<RunState, 'week' | 'priorAirportPeople' | 'openingMoney'>
+  > = {},
+): RunState {
+  const daySeed = seed ^ Math.imul((week - 1) * WEEK_DAYS + day - 1, 0x9e3779b9);
   const requestRng = new SeededRng(daySeed ^ 0x48ebd341);
   const requests = Array.from({ length: tuning['day.requests'] }, (_, slot): RideRequest => {
-    // Include both destinations every morning.
-    const destination = (slot < 2 ? slot === 0 : requestRng.next() < 0.5) ? 'airport' : 'hotel';
-    const passengers = 1 + Math.floor(requestRng.next() * 3);
+    // Keep one hotel in the second slot and guarantee the configured airport supply.
+    const airportRequests = Math.min(tuning['day.airportrequests'], tuning['day.requests'] - 1);
+    const destination = slot === 0 || (slot > 1 && slot <= airportRequests) ? 'airport' : 'hotel';
+    const passengers = destination === 'airport' ? tuning['day.airportgroup']
+      : 1 + Math.floor(requestRng.next() * tuning['day.hotelgroupmax']);
     return { slot, destination, passengers, pay: destination === 'hotel' ? passengers * tuning['day.hotelpay'] : 0 };
   });
   const rng = new SeededRng(daySeed);
@@ -78,11 +90,40 @@ export function createRun(seed: number, tuning = DEFAULT_DESIGN.globals, day = 1
     };
   });
   return {
-    seed, day, phase: 'requests', durationTicks: Math.round(tuning['day.seconds'] / FIXED_DT),
+    seed, day, week, priorAirportPeople, openingMoney, phase: 'requests', durationTicks: Math.round(tuning['day.seconds'] / FIXED_DT),
     requests, active: null, airportPeople: 0, hotelMoney: 0, trips: 0, result: '',
     elapsedTicks: 0, crashes: 0, lastCrashTick: null, crashContact: false,
     van: { ...START, yaw: 0, speed: 0, steering: 0 }, traffic,
   };
+}
+
+export function weeklyPassengers(run: RunState) {
+  return run.priorAirportPeople + run.airportPeople;
+}
+
+export function weekOutcome(run: RunState) {
+  if (run.day !== WEEK_DAYS || run.phase !== 'complete') return null;
+  return weeklyPassengers(run) >= AIRPORT_QUOTA ? 'met' : 'missed';
+}
+
+export function balance(run: RunState) {
+  return run.openingMoney + run.hotelMoney + (weekOutcome(run) === 'met' ? WEEK_BONUS : 0);
+}
+
+export function restartDay(run: RunState, tuning: Tuning) {
+  return createRun(run.seed, tuning, run.day, run);
+}
+
+export function advanceDay(run: RunState, tuning: Tuning) {
+  if (run.phase !== 'complete') return run;
+  const outcome = weekOutcome(run);
+  if (outcome === 'missed') return run;
+  const openingMoney = balance(run);
+  return outcome === 'met'
+    ? createRun(run.seed, tuning, 1, { week: run.week + 1, openingMoney })
+    : createRun(run.seed, tuning, run.day + 1, {
+      week: run.week, priorAirportPeople: weeklyPassengers(run), openingMoney,
+    });
 }
 
 export function trafficPoses(state: RunState, tuning: Tuning) {

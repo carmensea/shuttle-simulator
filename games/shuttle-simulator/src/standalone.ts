@@ -1,7 +1,21 @@
-import { SDK_PROTOCOL } from '@ogm/contracts/bridge';
-import type { ActionFrame, ActionValue } from '@ogm/contracts';
+import { gameToHostSchema, SDK_PROTOCOL } from '@ogm/contracts/bridge';
+import type { ActionFrame, ActionValue, SaveData } from '@ogm/contracts';
 
 declare const __GM_BUILD__: 'draft' | 'test' | 'published';
+
+const saveKey = 'shuttle-simulator:save';
+
+function readPreviewSave(): SaveData<unknown> | undefined {
+  if (__GM_BUILD__ === 'test') return;
+  try {
+    const raw = localStorage.getItem(saveKey);
+    if (!raw) return;
+    const save = JSON.parse(raw) as SaveData<unknown> | null;
+    if (save?.saveSchemaVersion === 1 && save.data) return save;
+  } catch {
+    // Browsers may restrict storage or it may contain an unreadable save.
+  }
+}
 
 export function installStandaloneHost(): () => void {
   if (window.parent !== window) return () => undefined;
@@ -18,13 +32,37 @@ export function installStandaloneHost(): () => void {
     window.removeEventListener('message', onHello);
     const channel = new MessageChannel();
     port = channel.port1;
-    port.onmessage = () => undefined;
+    const save = readPreviewSave();
+    const send = (id: string, t: string, payload: unknown) =>
+      channel.port1.postMessage(JSON.stringify({ v: 1, id, t, payload }));
+    port.onmessage = ({ data }) => {
+      if (__GM_BUILD__ === 'test' || typeof data !== 'string') return;
+      const parsed = gameToHostSchema.safeParse(JSON.parse(data));
+      if (!parsed.success) return;
+      const message = parsed.data;
+      if (message.t === 'ready' && save) {
+        send('shuttle-preview-restore', 'save.restore', save);
+      } else if (message.replyTo === 'shuttle-preview-restore') {
+        send('shuttle-preview-resume', 'lifecycle.resume', {});
+      } else if (message.t === 'save.write') {
+        try {
+          const { saveSchemaVersion, data } = message.payload;
+          localStorage.setItem(saveKey, JSON.stringify({ saveSchemaVersion, data }));
+        } catch {
+          // The game remains playable when storage is unavailable or full.
+        }
+      }
+    };
     port.start();
     window.postMessage(JSON.stringify({
       v: 1,
       id: 'shuttle-preview-hello',
       t: 'hello',
-      payload: { protocol: SDK_PROTOCOL, capabilities: [], mode: 'test', build: __GM_BUILD__, playerIndex: 0 },
+      payload: {
+        protocol: SDK_PROTOCOL, capabilities: [], build: __GM_BUILD__, playerIndex: 0,
+        mode: __GM_BUILD__ === 'test' ? 'test' : 'play',
+        ...(save ? { startupHold: true } : {}),
+      },
     }), window.location.origin, [channel.port2]);
   };
   window.addEventListener('message', onHello);

@@ -14,7 +14,10 @@
     "traffic.speed": 8,
     "traffic.variation": 0.25,
     "day.seconds": 300,
-    "day.requests": 4,
+    "day.requests": 5,
+    "day.airportrequests": 2,
+    "day.airportgroup": 24,
+    "day.hotelgroupmax": 3,
     "day.hotelpay": 15
   },
   "entities": {}

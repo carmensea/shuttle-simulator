@@ -11,7 +11,8 @@ You drive an airport shuttle. Get enough people to the airport each week to meet
 
 - You work for a shuttle company with a weekly quota of people transported.
 - Only airport drop-offs count. Hotel drop-offs do not count.
-- Airport drop-offs make up the quota, and the quota pays money, much more than individual hotel drop-offs (owner, 2026-12-25).
+- A week lasts five work days. Drop off at least 200 passengers at the airport to earn one lump-sum payment of $500 at the end of the week. Money carries into the next week. Missing the quota ends the run (owner, 2026-12-25).
+- Hotel drop-offs pay $15 per passenger at drop-off (owner, 2026-12-25).
 - Someone you take to a hotel may need the airport the next day, and can then start higher on the anger stat.
 - Skills:
   - Strength: lift bags. Too weak and you drop them.
@@ -44,7 +45,7 @@ At most one big event (5, 6 or 7) per day, so a week is never lost to bad luck a
 4. **Drop-off:** airport adds to the quota; hotel pays, and that guest may be back tomorrow.
 5. **Night:** pay bills, train one skill or sleep more, handle the companion and roommate.
 
-The main choice: a hotel trip earns money now but uses time the quota needs. A week is five days. Missing the quota ends the run, with skills partly kept for the next try.
+The main choice: a hotel trip earns money now but uses time the quota needs. Keeping part of your skills after a failed run is proposed for when skills are implemented.
 
 ## Look and controls
 
@@ -104,9 +105,15 @@ Every pack's licence file is read before use. Pack files are never committed.
 ## Step 3, piece 1 · Trips
 
 - **Owner’s:** A work day is about five minutes of play. Pick the next ride from a short list, one at a time. Only airport drop-offs count people. Hotel drop-offs pay money.
-- **Proposed:** Start with four seeded requests per day, carrying one to three passengers each, with both destinations available. Hotel rides pay $15 per passenger. Use 300 seconds on the fixed clock. The clock stops during menus and pause.
+- **Proposed:** Use 300 seconds on the fixed clock. The clock stops during menus and pause. See the proposed request mix below.
 - **Proposed:** Share one pick-up bay. The van stays at the last drop-off between rides. Use the clockwise grey-box loop to reach all three bays.
 - The day ends when time runs out or the list is finished. An unfinished ride earns nothing. Review airport passengers, hotel pay, trips and crashes, then start another day.
+
+## Step 4, piece 1 · Weekly quota
+
+- **Owner’s:** Five days, 200 airport passengers, one $500 lump-sum payment at the end of a successful week, with money carried forward. Missing the quota ends the run.
+- **Proposed:** Offer five requests per day. Two airport groups carry 24 passengers each. Three hotel groups carry one to three passengers each, seeded by day. Ten airport trips yield 240 passengers, a 20% margin. Nine yield 216 and eight yield 192.
+- **Proposed balance baseline:** With default traffic and seed 1, the scripted driver took 86–136 seconds for the first airport ride and 100–147 for another after an airport drop-off. First hotel rides took 52–84 seconds. Completed hotel rides took 63–81 seconds after an airport drop-off and 100–143 after another hotel. Airport-first finished at 240 airport passengers and two hotel rides. Trading one airport trip for a hotel ride still cleared the quota with 216 and three hotel rides. Choosing hotels first missed the quota.
 
 ## Not in version 1
 

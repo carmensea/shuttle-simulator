@@ -101,10 +101,18 @@ async function start() {
         windowEvents.abort();
       });
 
-      runtime.onStep((_dt, frames) => game.step(frames.find(({ playerIndex }) => playerIndex === runtime.localPlayerIndex)));
+      runtime.onStep((_dt, frames) => {
+        const { run } = game.state();
+        const { phase, trips } = run;
+        game.step(frames.find(({ playerIndex }) => playerIndex === runtime.localPlayerIndex));
+        const next = game.state().run;
+        if (next !== run || next.trips !== trips || (phase !== 'complete' && next.phase === 'complete')) {
+          runtime.host.events.emit('checkpoint', { week: next.week, day: next.day });
+        }
+      });
       runtime.onFrame(() => {
-        const { run, paused } = game.state();
-        hud.update(run, paused, view.sync(run, game.tuning()));
+        const { run, paused, confirmingRestart } = game.state();
+        hud.update(run, paused, confirmingRestart, view.sync(run, game.tuning()));
         renderer.renderer.render(view.scene, view.camera);
         pollGamepad();
       });

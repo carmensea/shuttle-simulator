@@ -2,10 +2,10 @@ import { FIXED_DT, SeededRng } from '@gm/sdk/core';
 import type { ActionFrame, HostApi } from '@ogm/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, lanePose, vanRadius, type Point } from '../src/city.js';
+import { AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone, lanePose, vanRadius, type Point } from '../src/city.js';
 import { createGame } from '../src/game.js';
-import { acceptRequest, createRun, routeHint, stepRun, trafficPoses, type DriveInput, type RunState } from '../src/sim.js';
-import { DEFAULT_DESIGN, levelDesignSchema } from '../src/tuning.js';
+import { acceptRequest, advanceDay, balance, createRun, routeHint, stepRun, trafficPoses, weeklyPassengers, weekOutcome, type DriveInput, type RunState } from '../src/sim.js';
+import { AIRPORT_QUOTA, DEFAULT_DESIGN, levelDesignSchema, WEEK_BONUS, WEEK_DAYS } from '../src/tuning.js';
 
 const tuning = DEFAULT_DESIGN.globals;
 const emptyRoad = { ...tuning, 'traffic.count': 0 };
@@ -30,61 +30,62 @@ function airportRun(seed: number, knobs = tuning) {
   return run;
 }
 
-function scriptedRun(seed: number) {
-  const state = airportRun(seed);
-  const course = [
-    { x: LANE, z: PICKUP.z, stop: true, pace: 15 },
+function driveRide(state: RunState, slot: number, knobs = tuning) {
+  const returningFromHotel = state.trips > 0 && inZone(state.van, HOTEL);
+  acceptRequest(state, slot);
+  const southTurn = [
+    { x: EAST - LANE, z: SOUTH - 10, pace: 16.5 },
+    { x: EAST - 8, z: SOUTH - LANE, pace: 9 },
+  ];
+  const pickup = { x: LANE, z: PICKUP.z, stop: true, pace: 15 };
+  const course: (Point & { pace: number; stop?: boolean })[] = [
+    ...(returningFromHotel ? southTurn : []),
+    ...(state.trips ? [
+      { x: 10, z: SOUTH - LANE, pace: returningFromHotel ? 16.5 : 9 },
+      { x: LANE, z: SOUTH - 8, pace: 9 },
+    ] : []),
+    pickup,
     { x: LANE, z: NORTH + 10, pace: 16.5 },
     { x: 8, z: NORTH + LANE, pace: 9 },
     { x: EAST - 10, z: NORTH + LANE, pace: 16.5 },
     { x: EAST - LANE, z: NORTH + 8, pace: 9 },
-    { x: EAST - LANE, z: SOUTH - 10, pace: 16.5 },
-    { x: EAST - 8, z: SOUTH - LANE, pace: 9 },
-    { x: AIRPORT.x, z: SOUTH - LANE, stop: true, pace: 16.5 },
+    ...(state.active?.destination === 'hotel'
+      ? [{ x: EAST - LANE, z: HOTEL.z, stop: true, pace: 16.5 }]
+      : [...southTurn, { x: AIRPORT.x, z: SOUTH - LANE, stop: true, pace: 16.5 }]),
   ];
   let waypoint = 0;
-  let passing = 0;
 
-  for (let tick = 0; tick < 90 * 60; tick++) {
+  while (state.phase === 'pickup' || state.phase === 'dropoff') {
     const goal = course[waypoint]!;
     const { van } = state;
     const gap = distance(van, goal);
     if (!goal.stop && gap < 4.5) waypoint++;
-    if (waypoint === 0 && state.phase === 'dropoff') waypoint++;
-    if (state.trips === 1) return state;
+    if (goal === pickup && state.phase === 'dropoff') waypoint++;
 
     const remaining = distance(van, course[waypoint]!);
     const target = course[waypoint]!;
     const slowFor = target.stop ? 0 : target.pace;
-    const speed = Math.min(target.pace, Math.sqrt(slowFor ** 2 + 2 * 7 * Math.max(0, remaining - 1.5)));
-    const dx = target.x - van.x;
-    const dz = target.z - van.z;
-    const aim = { ...target };
-    if (!target.stop && target.pace > 10 && remaining > 18) {
-      const cos = Math.cos(van.yaw);
-      const sin = Math.sin(van.yaw);
-      const trafficAhead = trafficPoses(state, tuning).some((car) => {
-        const x = car.x - van.x;
-        const z = car.z - van.z;
-        return x * sin - z * cos > 0 && x * sin - z * cos < 26 &&
-          Math.abs(x * cos + z * sin) < 3 && Math.cos(car.yaw - van.yaw) > 0;
-      });
-      if (trafficAhead) passing = 110;
-      if (passing > 0) {
-        // Aim to the oncoming side of the centre line until clear of the slower car.
-        aim.x = van.x + (dx / remaining) * 15 + (dz / remaining) * 6.5;
-        aim.z = van.z + (dz / remaining) * 15 - (dx / remaining) * 6.5;
-      }
-    } else passing = 0;
-    if (passing > 0) passing--;
+    const pace = Math.min(target.pace, Math.sqrt(slowFor ** 2 + 2 * 7 * Math.max(0, remaining - 1.5)));
+    const gapAhead = trafficPoses(state, knobs).reduce((gap, car) => {
+      const dx = car.x - van.x;
+      const dz = car.z - van.z;
+      const forward = dx * Math.sin(van.yaw) - dz * Math.cos(van.yaw);
+      const lateral = dx * Math.cos(van.yaw) + dz * Math.sin(van.yaw);
+      return forward > 0 && Math.abs(lateral) < 3.3 ? Math.min(gap, forward) : gap;
+    }, Infinity);
+    const speed = Math.min(pace, Math.max(0, (gapAhead - 3) * 2));
     stepRun(state, {
       ...coast,
-      steer: turnToward(state, aim),
+      steer: turnToward(state, target),
       gas: van.speed < speed - 0.2,
-      down: van.speed > speed + 0.3,
-    }, tuning);
+      brake: van.speed > speed + 0.3,
+    }, knobs);
   }
   return state;
+}
+
+function scriptedRun(seed: number) {
+  return driveRide(createRun(seed), 0);
 }
 
 describe('fixed-step shuttle run', () => {
@@ -94,7 +95,7 @@ describe('fixed-step shuttle run', () => {
       phase: 'requests', trips: 1, airportPeople: expect.any(Number),
     });
     expect(run.elapsedTicks / 60).toBeGreaterThanOrEqual(60);
-    expect(run.elapsedTicks / 60).toBeLessThanOrEqual(90);
+    expect(run.elapsedTicks / 60).toBeLessThanOrEqual(150);
     expect(run.crashes).toBeLessThanOrEqual(3);
     expect(scriptedRun(1)).toEqual(run);
   });
@@ -419,5 +420,75 @@ describe('ride requests', () => {
     expect(run).toMatchObject({
       phase: 'complete', elapsedTicks: run.durationTicks, active: null, trips: 0, airportPeople: 0, hotelMoney: 0,
     });
+  });
+});
+
+function scriptedWeek(preferHotel: (run: RunState) => boolean) {
+  let run = createRun(1);
+  let hotels = 0;
+  let hotelPay = 0;
+  while (true) {
+    while (run.phase === 'requests') {
+      const destination = preferHotel(run) ? 'hotel' : 'airport';
+      const ride = run.requests.find((request) => request.destination === destination) ?? run.requests[0]!;
+      const previousTrips = run.trips;
+      driveRide(run, ride.slot);
+      if (run.trips > previousTrips && ride.destination === 'hotel') hotels++;
+    }
+    hotelPay += run.hotelMoney;
+    if (run.day === WEEK_DAYS) return { run, hotels, hotelPay };
+    run = advanceDay(run, tuning);
+  }
+}
+
+describe('work week', () => {
+  it('reaches the quota with margin on default roads and pays once at the end of day five', () => {
+    const { run, hotels, hotelPay } = scriptedWeek(() => false);
+    expect(weeklyPassengers(run)).toBe(AIRPORT_QUOTA * 1.2);
+    expect(hotels).toBe(2);
+    expect(weekOutcome(run)).toBe('met');
+    expect(balance(run)).toBe(hotelPay + WEEK_BONUS);
+    const next = advanceDay(run, tuning);
+    expect(next).toMatchObject({ week: 2, day: 1, phase: 'requests' });
+    expect(weeklyPassengers(next)).toBe(0);
+    expect(balance(next)).toBe(hotelPay + WEEK_BONUS);
+    expect(advanceDay(next, tuning)).toBe(next);
+  });
+
+  it('can take three hotel rides with a single airport substitution and misses if it favours hotels', () => {
+    const mixed = scriptedWeek((run) => run.day === 1 && run.trips === 0);
+    expect(mixed.hotels).toBe(3);
+    expect(weeklyPassengers(mixed.run)).toBe(216);
+    expect(weekOutcome(mixed.run)).toBe('met');
+    const hotelFirst = scriptedWeek(() => true);
+    expect(hotelFirst.hotels).toBeGreaterThan(mixed.hotels);
+    expect(weeklyPassengers(hotelFirst.run)).toBeLessThan(AIRPORT_QUOTA);
+    expect(weekOutcome(hotelFirst.run)).toBe('missed');
+    expect(balance(hotelFirst.run)).toBe(hotelFirst.hotelPay);
+    expect(advanceDay(hotelFirst.run, tuning)).toBe(hotelFirst.run);
+  });
+
+  it('restores a week save, restarts only the current day, and requires confirmation to reset the run', async () => {
+    const game = createGame();
+    const host = { rng: new SeededRng(1) } as unknown as HostApi;
+    const instance = await game.module.mount(host, DEFAULT_DESIGN);
+    const step = (actions: ActionFrame['actions']) => game.step({ tick: 0, playerIndex: 0, source: 'pointer', actions });
+    const save = instance.serialize();
+    Object.assign(save.data.run, {
+      day: 3, priorAirportPeople: 96, openingMoney: 45, airportPeople: 24, hotelMoney: 15,
+    });
+    instance.restore(save);
+    expect(weeklyPassengers(game.state().run)).toBe(120);
+    expect(balance(game.state().run)).toBe(60);
+    step({ restart: true });
+    expect(game.state().run).toEqual(createRun(1, tuning, 3, { priorAirportPeople: 96, openingMoney: 45 }));
+    step({ confirmRestart: true });
+    expect(weeklyPassengers(game.state().run)).toBe(96);
+    step({ restartRun: true });
+    step({ cancelRestart: true });
+    expect(balance(game.state().run)).toBe(45);
+    step({ restartRun: true });
+    step({ confirmRestart: true });
+    expect(game.state().run).toEqual(createRun(1));
   });
 });

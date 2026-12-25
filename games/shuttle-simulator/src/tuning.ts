@@ -15,9 +15,16 @@ const sliders = {
   'traffic.speed': ['Traffic speed (m/s)', 8, 3, 15, 0.5],
   'traffic.variation': ['Traffic speed variation', 0.25, 0, 0.45, 0.05],
   'day.seconds': ['Day length (seconds)', 300, 60, 600, 1],
-  'day.requests': ['Ride requests per day', 4, 2, 6, 1],
+  'day.requests': ['Ride requests per day', 5, 2, 6, 1],
+  'day.airportrequests': ['Airport requests per day', 2, 1, 5, 1],
+  'day.airportgroup': ['Passengers per airport request', 24, 1, 30, 1],
+  'day.hotelgroupmax': ['Maximum passengers per hotel request', 3, 1, 10, 1],
   'day.hotelpay': ['Hotel pay per passenger ($)', 15, 5, 50, 1],
 } as const;
+
+export const WEEK_DAYS = 5;
+export const AIRPORT_QUOTA = 200;
+export const WEEK_BONUS = 500;
 
 export type Tuning = Record<keyof typeof sliders, number>;
 
