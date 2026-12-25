@@ -1,7 +1,7 @@
 import type { ActionFrame, GameModule } from '@ogm/contracts';
 
 import { manifest, rideActions } from './manifest.js';
-import { acceptRequest, advanceDay, createRun, restartDay, stepRun, weekOutcome, type RunState } from './sim.js';
+import { acceptRequest, advanceDay, createRun, restartDay, settleWeek, stepRun, weekOutcome, type RunState } from './sim.js';
 import { controls, DEFAULT_DESIGN, levelDesignSchema, type LevelDesign } from './tuning.js';
 
 interface GameSave {
@@ -22,6 +22,9 @@ export function createGame() {
 
   function restore(data: GameSave) {
     state = data.run.week === undefined ? newSave(data.run.seed, design) : structuredClone(data);
+    state.run.carriedShortfall ??= 0;
+    state.run.settlement ??= null;
+    settleWeek(state.run, design.globals);
   }
 
   const module: GameModule<LevelDesign, GameSave> = {

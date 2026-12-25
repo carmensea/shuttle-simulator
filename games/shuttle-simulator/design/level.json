@@ -18,7 +18,8 @@
     "day.airportrequests": 2,
     "day.airportgroup": 24,
     "day.hotelgroupmax": 3,
-    "day.hotelpay": 15
+    "day.hotelpay": 15,
+    "week.livingbill": 450
   },
   "entities": {}
 }

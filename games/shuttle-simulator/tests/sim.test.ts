@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone, lanePose, vanRadius, type Point } from '../src/city.js';
 import { createGame } from '../src/game.js';
-import { acceptRequest, advanceDay, balance, createRun, routeHint, stepRun, trafficPoses, weeklyPassengers, weekOutcome, type DriveInput, type RunState } from '../src/sim.js';
+import { acceptRequest, advanceDay, balance, createRun, routeHint, runEnded, stepRun, trafficPoses, weeklyPassengers, weekOutcome, type DriveInput, type RunState } from '../src/sim.js';
 import { AIRPORT_QUOTA, DEFAULT_DESIGN, levelDesignSchema, WEEK_BONUS, WEEK_DAYS } from '../src/tuning.js';
 
 const tuning = DEFAULT_DESIGN.globals;
@@ -447,11 +447,11 @@ describe('work week', () => {
     expect(weeklyPassengers(run)).toBe(AIRPORT_QUOTA * 1.2);
     expect(hotels).toBe(2);
     expect(weekOutcome(run)).toBe('met');
-    expect(balance(run)).toBe(hotelPay + WEEK_BONUS);
+    expect(balance(run)).toBe(hotelPay + WEEK_BONUS - tuning['week.livingbill']);
     const next = advanceDay(run, tuning);
     expect(next).toMatchObject({ week: 2, day: 1, phase: 'requests' });
     expect(weeklyPassengers(next)).toBe(0);
-    expect(balance(next)).toBe(hotelPay + WEEK_BONUS);
+    expect(balance(next)).toBe(hotelPay + WEEK_BONUS - tuning['week.livingbill']);
     expect(advanceDay(next, tuning)).toBe(next);
   });
 
@@ -464,8 +464,58 @@ describe('work week', () => {
     expect(hotelFirst.hotels).toBeGreaterThan(mixed.hotels);
     expect(weeklyPassengers(hotelFirst.run)).toBeLessThan(AIRPORT_QUOTA);
     expect(weekOutcome(hotelFirst.run)).toBe('missed');
-    expect(balance(hotelFirst.run)).toBe(hotelFirst.hotelPay);
+    expect(hotelFirst.run.settlement).toEqual({
+      bill: 450, owed: Math.max(0, 450 - hotelFirst.hotelPay), cashLeft: Math.max(0, hotelFirst.hotelPay - 450),
+    });
     expect(advanceDay(hotelFirst.run, tuning)).toBe(hotelFirst.run);
+  });
+
+  it.each([599, 600, 601])('settles a carried shortfall against a new $%i bill', (bill) => {
+    const firstTuning = { ...tuning, 'week.livingbill': 600 };
+    const finishWeek = (run: RunState, settings = firstTuning) => {
+      run.priorAirportPeople = AIRPORT_QUOTA;
+      run.phase = 'pickup';
+      run.active = run.requests[0]!;
+      run.elapsedTicks = run.durationTicks - 1;
+      stepRun(run, coast, settings);
+    };
+    const first = createRun(1, firstTuning, WEEK_DAYS);
+    finishWeek(first);
+    expect(first.settlement).toEqual({ bill: 600, owed: 100, cashLeft: 0 });
+    expect(runEnded(first)).toBe(false);
+    let next = advanceDay(first, firstTuning);
+    expect(next).toMatchObject({ day: 1, week: 2, openingMoney: 0, carriedShortfall: 100 });
+    while (next.day < WEEK_DAYS) {
+      next.phase = 'complete';
+      next.hotelMoney = 50;
+      next = advanceDay(next, firstTuning);
+      expect(next.carriedShortfall).toBe(100);
+    }
+    finishWeek(next, { ...tuning, 'week.livingbill': bill });
+    expect(next.settlement).toEqual({ bill, owed: Math.max(0, bill - 600), cashLeft: Math.max(0, 600 - bill) });
+    expect(runEnded(next)).toBe(bill > 600);
+    const after = advanceDay(next, firstTuning);
+    if (bill > 600) expect(after).toBe(next);
+    else expect(after).toMatchObject({ week: 3, carriedShortfall: 0, openingMoney: 600 - bill });
+  });
+
+  it('settles a completed legacy save once and preserves the recorded bill after tuning changes', async () => {
+    const game = createGame();
+    const host = { rng: new SeededRng(1) } as unknown as HostApi;
+    const instance = await game.module.mount(host, DEFAULT_DESIGN);
+    const save = instance.serialize();
+    Object.assign(save.data.run, {
+      day: WEEK_DAYS, phase: 'complete', priorAirportPeople: AIRPORT_QUOTA,
+    });
+    Reflect.deleteProperty(save.data.run, 'settlement');
+    Reflect.deleteProperty(save.data.run, 'carriedShortfall');
+    instance.restore(save);
+    expect(game.state().run.settlement).toEqual({ bill: 450, owed: 0, cashLeft: 50 });
+    const settled = instance.serialize();
+    instance.applyDesign({ ...DEFAULT_DESIGN, globals: { ...tuning, 'week.livingbill': 700 } }, []);
+    instance.restore(settled);
+    expect(balance(game.state().run)).toBe(50);
+    expect(game.state().run.settlement).toEqual(settled.data.run.settlement);
   });
 
   it('restores a week save, restarts only the current day, and requires confirmation to reset the run', async () => {

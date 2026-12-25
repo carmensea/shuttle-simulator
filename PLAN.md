@@ -115,6 +115,11 @@ Every pack's licence file is read before use. Pack files are never committed.
 - **Proposed:** Offer five requests per day. Two airport groups carry 24 passengers each. Three hotel groups carry one to three passengers each, seeded by day. Ten airport trips yield 240 passengers, a 20% margin. Nine yield 216 and eight yield 192.
 - **Proposed balance baseline:** With default traffic and seed 1, the scripted driver took 86–136 seconds for the first airport ride and 100–147 for another after an airport drop-off. First hotel rides took 52–84 seconds. Completed hotel rides took 63–81 seconds after an airport drop-off and 100–143 after another hotel. Airport-first finished at 240 airport passengers and two hotel rides. Trading one airport trip for a hotel ride still cleared the quota with 216 and three hotel rides. Choosing hotels first missed the quota.
 
+## Step 4, piece 2 · Weekly living bill
+
+- **Owner’s:** Charge one $450 living bill at the end of each week, after any quota pay. Money is scarce, not detailed. Keep this to a single bill, without insurance, deductibles, payment plans or a grocery list.
+- **Proposed carry-over rule, approved by the owner:** Apply available cash to the bill and carry any shortfall to the next week. At the next week’s end, pay the old shortfall and the new bill together. If cash still falls short, the run ends. Missing the quota still ends the run.
+
 ## Not in version 1
 
 Multiplayer, more cities, van upgrades, voice acting, a story campaign.

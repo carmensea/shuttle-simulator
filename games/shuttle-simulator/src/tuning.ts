@@ -19,6 +19,7 @@ const sliders = {
   'day.airportrequests': ['Airport requests per day', 2, 1, 5, 1],
   'day.airportgroup': ['Passengers per airport request', 24, 1, 30, 1],
   'day.hotelgroupmax': ['Maximum passengers per hotel request', 3, 1, 10, 1],
+  'week.livingbill': ['Weekly living bill ($)', 450, 0, 1000, 1],
   'day.hotelpay': ['Hotel pay per passenger ($)', 15, 5, 50, 1],
 } as const;
 
@@ -32,7 +33,7 @@ export const controls: ControlDecl[] = Object.entries(sliders).map(([id, [label,
   id,
   label,
   scope: 'global',
-  group: id.startsWith('day.') ? 'Trips' : id.startsWith('van.') ? 'Van handling' : 'Traffic',
+  group: id.startsWith('week.') ? 'Money' : id.startsWith('day.') ? 'Trips' : id.startsWith('van.') ? 'Van handling' : 'Traffic',
   path: `/globals/${id}`,
   widget: { kind: 'slider', min, max, step },
   default: value,
@@ -41,7 +42,7 @@ export const controls: ControlDecl[] = Object.entries(sliders).map(([id, [label,
 const defaults = Object.fromEntries(Object.entries(sliders).map(([id, [, value]]) => [id, value])) as Tuning;
 const shape = Object.fromEntries(Object.entries(sliders).map(([id, [, value, min, max]]) => {
   const range = z.number().min(min).max(max);
-  return [id, (id === 'traffic.count' || id.startsWith('day.') ? range.int() : range).default(value)];
+  return [id, (id === 'traffic.count' || id.startsWith('day.') || id.startsWith('week.') ? range.int() : range).default(value)];
 })) as Record<keyof Tuning, z.ZodDefault<z.ZodNumber>>;
 
 export const levelDesignSchema = z.object({

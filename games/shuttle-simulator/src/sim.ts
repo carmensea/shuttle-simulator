@@ -38,12 +38,20 @@ export interface RideRequest {
 
 const destinations = { airport: AIRPORT, hotel: HOTEL };
 
+interface WeekSettlement {
+  bill: number;
+  owed: number;
+  cashLeft: number;
+}
+
 export interface RunState {
   seed: number;
   day: number;
   week: number;
   priorAirportPeople: number;
   openingMoney: number;
+  carriedShortfall: number;
+  settlement: WeekSettlement | null;
   phase: 'requests' | 'pickup' | 'dropoff' | 'complete';
   durationTicks: number;
   requests: RideRequest[];
@@ -64,8 +72,8 @@ export function createRun(
   seed: number,
   tuning = DEFAULT_DESIGN.globals,
   day = 1,
-  { week = 1, priorAirportPeople = 0, openingMoney = 0 }: Partial<
-    Pick<RunState, 'week' | 'priorAirportPeople' | 'openingMoney'>
+  { week = 1, priorAirportPeople = 0, openingMoney = 0, carriedShortfall = 0 }: Partial<
+    Pick<RunState, 'week' | 'priorAirportPeople' | 'openingMoney' | 'carriedShortfall'>
   > = {},
 ): RunState {
   const daySeed = seed ^ Math.imul((week - 1) * WEEK_DAYS + day - 1, 0x9e3779b9);
@@ -90,7 +98,8 @@ export function createRun(
     };
   });
   return {
-    seed, day, week, priorAirportPeople, openingMoney, phase: 'requests', durationTicks: Math.round(tuning['day.seconds'] / FIXED_DT),
+    seed, day, week, priorAirportPeople, openingMoney, carriedShortfall, settlement: null,
+    phase: 'requests', durationTicks: Math.round(tuning['day.seconds'] / FIXED_DT),
     requests, active: null, airportPeople: 0, hotelMoney: 0, trips: 0, result: '',
     elapsedTicks: 0, crashes: 0, lastCrashTick: null, crashContact: false,
     van: { ...START, yaw: 0, speed: 0, steering: 0 }, traffic,
@@ -106,8 +115,22 @@ export function weekOutcome(run: RunState) {
   return weeklyPassengers(run) >= AIRPORT_QUOTA ? 'met' : 'missed';
 }
 
+export function settleWeek(run: RunState, tuning: Tuning) {
+  const outcome = weekOutcome(run);
+  if (!outcome || run.settlement) return;
+  const bill = tuning['week.livingbill'];
+  const due = run.carriedShortfall + bill;
+  const cash = run.openingMoney + run.hotelMoney + (outcome === 'met' ? WEEK_BONUS : 0);
+  run.settlement = { bill, owed: Math.max(0, due - cash), cashLeft: Math.max(0, cash - due) };
+}
+
+export function runEnded(run: RunState) {
+  return weekOutcome(run) === 'missed'
+    || (run.carriedShortfall > 0 && (run.settlement?.owed ?? 0) > 0);
+}
+
 export function balance(run: RunState) {
-  return run.openingMoney + run.hotelMoney + (weekOutcome(run) === 'met' ? WEEK_BONUS : 0);
+  return run.settlement?.cashLeft ?? (run.openingMoney + run.hotelMoney);
 }
 
 export function restartDay(run: RunState, tuning: Tuning) {
@@ -117,12 +140,12 @@ export function restartDay(run: RunState, tuning: Tuning) {
 export function advanceDay(run: RunState, tuning: Tuning) {
   if (run.phase !== 'complete') return run;
   const outcome = weekOutcome(run);
-  if (outcome === 'missed') return run;
+  if (runEnded(run)) return run;
   const openingMoney = balance(run);
   return outcome === 'met'
-    ? createRun(run.seed, tuning, 1, { week: run.week + 1, openingMoney })
+    ? createRun(run.seed, tuning, 1, { week: run.week + 1, openingMoney, carriedShortfall: run.settlement?.owed ?? 0 })
     : createRun(run.seed, tuning, run.day + 1, {
-      week: run.week, priorAirportPeople: weeklyPassengers(run), openingMoney,
+      week: run.week, priorAirportPeople: weeklyPassengers(run), openingMoney, carriedShortfall: run.carriedShortfall,
     });
 }
 
@@ -230,6 +253,7 @@ export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): voi
     state.active = null;
     state.phase = 'complete';
     state.result = 'Time is up.';
+    settleWeek(state, tuning);
     return;
   }
   advanceTraffic(state, tuning);
@@ -251,6 +275,7 @@ export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): voi
     ? `${active.passengers} taken to the airport.` : `Hotel drop-off earned $${active.pay}.`;
   state.active = null;
   state.phase = state.requests.length ? 'requests' : 'complete';
+  settleWeek(state, tuning);
 }
 
 // The city has four roads. Guide clockwise around the loop to the destination's road.

@@ -4,9 +4,11 @@ Shuttle Simulator is a 3D airport shuttle game about meeting a weekly passenger
 quota while managing customers, fatigue, fuel, and money. In the current build,
 drive five five-minute days around the grey-box loop from the shuttle’s
 left-hand driver’s seat. Deliver 200 passengers to the airport in a week to
-earn one $500 payment and start a new week with your balance. Hotel drop-offs
-pay $15 per passenger. Missing the quota ends the run. The day clock stops
-in menus.
+earn one $500 payment. Hotel drop-offs pay $15 per passenger. A $450 living
+bill comes out of your cash at the end of each week, after quota pay. Any
+unpaid amount carries over and must be paid with the next bill. Missing the
+quota or falling short on a bill while carrying debt ends the run. The day
+clock stops in menus.
 
 Play with arrows or WASD, Shift for Gas and Space to brake. On a standard
 controller, use the D-pad or left stick to drive, the south button or right

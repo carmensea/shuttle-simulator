@@ -2,7 +2,7 @@ import { FIXED_DT } from '@gm/sdk/core';
 import { createMenu } from '@gm/sdk/menu';
 
 import { rideActions } from './manifest.js';
-import { balance, destinationName, routeHint, weeklyPassengers, weekOutcome, type RunState } from './sim.js';
+import { balance, destinationName, routeHint, runEnded, weeklyPassengers, weekOutcome, type RunState } from './sim.js';
 import { AIRPORT_QUOTA, WEEK_BONUS } from './tuning.js';
 
 type Marker = { x: number; y: number } | null;
@@ -38,6 +38,7 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
   const title = get('menu-title');
   const detail = get('menu-detail');
   const choices = get('menu-choices');
+  const rules = get('menu-rules');
 
   pause.addEventListener('click', () => command('pause'), { signal: abort.signal });
   restart.addEventListener('click', () => command('restart'), { signal: abort.signal });
@@ -90,12 +91,17 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
       choices.append(button);
     };
     choices.replaceChildren();
+    const showRules = nextScreen === 'requests' && !run.elapsedTicks && run.day === 1;
+    set(rules, showRules
+      ? `Meet the quota in five days to earn $${WEEK_BONUS}. Missing it ends the run. Pay the living bill at week’s end. Clear any unpaid balance with next week’s bill to keep playing.`
+      : '');
+    rules.hidden = !showRules;
     const remaining = clockText(run.durationTicks - run.elapsedTicks);
 
     const outcome = weekOutcome(run);
     if (confirmingRestart) {
       set(title, 'Restart the run?');
-      set(detail, 'This resets your week, passengers and money.');
+      set(detail, 'This resets your week, passengers, cash and amount owed.');
       add('Cancel', 'cancelRestart');
       add('Confirm restart run', 'confirmRestart');
     } else if (paused) {
@@ -107,21 +113,24 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
     } else if (run.phase === 'complete') {
       set(title, outcome === 'met' ? `Week ${run.week} quota met`
         : outcome === 'missed' ? `Week ${run.week} quota missed` : `Day ${run.day} complete`);
-      const result = outcome === 'met' ? ` Quota payment $${WEEK_BONUS}.`
-        : outcome === 'missed' ? ' Run over.' : '';
+      const ended = runEnded(run);
+      const pay = outcome === 'met' ? ` Quota payment $${WEEK_BONUS}.` : '';
+      const bill = run.settlement;
+      const money = bill ? ` Living bill $${bill.bill}. Owed $${bill.owed}. Cash left $${bill.cashLeft}.` : '';
+      const result = ended
+        ? (outcome === 'missed' ? ' Run over.' : ' Could not clear last week’s debt. Run over.')
+        : bill?.owed ? ' Owed amount carries to next week.' : '';
       const day = outcome ? `Day ${run.day} complete. ` : '';
-      set(detail, `${day}${run.result} ${summary(run)}.${result}`);
-      if (outcome !== 'missed') add(outcome === 'met' ? 'Start next week' : 'Start next day', 'nextDay');
+      set(detail, `${day}${run.result} ${summary(run)}.${pay}${money}${result}`);
+      if (!ended) add(outcome === 'met' ? 'Start next week' : 'Start next day', 'nextDay');
       if (!outcome) add('Restart day', 'restart');
-      add(outcome === 'missed' ? 'Start again…' : 'Restart run…', 'restartRun');
+      add(ended ? 'Start again…' : 'Restart run…', 'restartRun');
     } else {
       set(title, `Day ${run.day} ride requests`);
       const instructions = run.trips
         ? `${run.result} Choose your next ride.`
-        : 'Choose a ride. Stop in the marked pick-up bay, then drive to the destination.';
-      const rules = !run.elapsedTicks && run.day === 1
-        ? ` Five days to reach the quota and earn $${WEEK_BONUS}. Missing it ends the run.` : '';
-      set(detail, `Day clock ${remaining}. ${instructions}${rules}`);
+        : 'Stop in the marked pick-up bay, then drive to the destination.';
+      set(detail, `Day clock ${remaining}. ${instructions}`);
       for (const ride of run.requests) {
         const people = `${ride.passengers} ${ride.passengers === 1 ? 'passenger' : 'passengers'}`;
         const reward = ride.destination === 'hotel' ? ` · $${ride.pay}` : '';
@@ -178,7 +187,8 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
 
       const dayChanged = shownRun !== run;
       if (showScreen(run, paused, confirmingRestart)) {
-        const announcement = dialog.open ? `${title.textContent}. ${detail.textContent} ${status}` : stage;
+        const rulesAnnouncement = rules.hidden ? '' : ` ${rules.textContent}`;
+        const announcement = dialog.open ? `${title.textContent}. ${detail.textContent} ${status}${rulesAnnouncement}` : stage;
         set(dialog.open ? get('menu-status') : live, announcement);
       } else if (!paused && driving && run.crashes > announcedCrash &&
         run.elapsedTicks - lastCrashAnnouncement >= 120) {
