@@ -12,7 +12,10 @@
     "van.crashspeed": 0.25,
     "traffic.count": 10,
     "traffic.speed": 8,
-    "traffic.variation": 0.25
+    "traffic.variation": 0.25,
+    "day.seconds": 300,
+    "day.requests": 4,
+    "day.hotelpay": 15
   },
   "entities": {}
 }

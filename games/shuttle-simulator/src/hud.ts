@@ -1,85 +1,179 @@
 import { FIXED_DT } from '@gm/sdk/core';
+import { createMenu } from '@gm/sdk/menu';
 
-import { routeHint, type RunState } from './sim.js';
+import { rideActions } from './manifest.js';
+import { destinationName, routeHint, type RunState } from './sim.js';
 
 type Marker = { x: number; y: number } | null;
+export type Command = 'pause' | 'restart' | 'nextDay' | typeof rideActions[number];
 
-const timeText = (ticks: number) => (Math.floor(ticks / 6) / 10).toFixed(1) + ' s';
+function clockText(ticks: number) {
+  const seconds = Math.ceil(ticks / Math.round(1 / FIXED_DT));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
 
-export function createHud(command: (action: 'pause' | 'restart') => void) {
+function summary(run: RunState) {
+  return `Airport passengers ${run.airportPeople} · Hotel pay $${run.hotelMoney} · Trips ${run.trips} · Crashes ${run.crashes}`;
+}
+
+export function createHud(command: (action: Command) => void, setMenuOpen: (open: boolean) => void) {
   const abort = new AbortController();
   const get = <T extends HTMLElement = HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
   const pause = get<HTMLButtonElement>('pause');
   const restart = get<HTMLButtonElement>('restart');
+  const runActions = pause.parentElement!;
   const goal = get('goal');
   const hint = get('hint');
   const time = get('time');
   const crashes = get('crashes');
-  const best = get('best');
   const speed = get('speed');
   const live = get('announcement');
   const impact = get('impact');
-  const pickup = get('pickup-label');
-  const airport = get('airport-label');
+  const dialog = get<HTMLDialogElement>('work-menu');
+  const title = get('menu-title');
+  const detail = get('menu-detail');
+  const choices = get('menu-choices');
 
-  pause.disabled = false;
-  restart.disabled = false;
   pause.addEventListener('click', () => command('pause'), { signal: abort.signal });
   restart.addEventListener('click', () => command('restart'), { signal: abort.signal });
+  let menu: ReturnType<typeof createMenu> | undefined;
+  dialog.addEventListener('focusin', (event) => {
+    if (event.target instanceof HTMLButtonElement) {
+      if (menu && menu.focused !== event.target) menu.focus(event.target);
+      event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, { signal: abort.signal });
+  dialog.addEventListener('cancel', (event) => event.preventDefault(), { signal: abort.signal });
 
-  let announced = '';
+  let screen = '';
+  dialog.addEventListener('keydown', (event) => {
+    if (screen !== 'pause' || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.code === 'KeyP') command('pause');
+    if (event.code === 'KeyR') command('restart');
+  }, { signal: abort.signal });
+
+  let shownRun: RunState | undefined;
   let announcedCrash = 0;
   let lastCrashAnnouncement = -Infinity;
-  function mark(element: HTMLElement, marker: Marker) {
-    element.hidden = !marker;
-    if (!marker) return;
-    element.style.left = `${marker.x}%`;
-    element.style.top = `${marker.y}%`;
-  }
 
   function set(element: HTMLElement, value: string) {
     if (element.textContent !== value) element.textContent = value;
   }
 
+  function showScreen(run: RunState, paused: boolean) {
+    const nextScreen = paused ? 'pause' : run.phase;
+    if (screen === nextScreen && shownRun === run) return false;
+    const wasOpen = dialog.open;
+    screen = nextScreen;
+    shownRun = run;
+    menu?.dispose();
+    menu = undefined;
+    const open = paused || run.phase === 'requests' || run.phase === 'complete';
+    if (!open) {
+      if (wasOpen) {
+        dialog.close();
+        setMenuOpen(false);
+      }
+      return true;
+    }
+
+    const add = (label: string, action: Command) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.onclick = () => command(action);
+      choices.append(button);
+    };
+    choices.replaceChildren();
+    const remaining = clockText(run.durationTicks - run.elapsedTicks);
+
+    if (paused) {
+      set(title, 'Paused');
+      set(detail, `Day clock ${remaining}. Time is stopped.`);
+      add('Resume', 'pause');
+      add('Restart', 'restart');
+    } else if (run.phase === 'complete') {
+      set(title, `Day ${run.day} complete`);
+      set(detail, `${run.result} ${summary(run)}.`);
+      add('Start next day', 'nextDay');
+    } else {
+      set(title, `Day ${run.day} ride requests`);
+      const instructions = run.trips
+        ? `${run.result} Choose your next ride.`
+        : 'Choose a ride. Stop in the marked pick-up bay, then drive to the destination.';
+      set(detail, `Day clock ${remaining}. ${instructions}`);
+      for (const ride of run.requests) {
+        const people = `${ride.passengers} ${ride.passengers === 1 ? 'passenger' : 'passengers'}`;
+        const reward = ride.destination === 'hotel' ? ` · $${ride.pay}` : '';
+        add(`${destinationName(ride.destination)} · ${people}${reward}`, rideActions[ride.slot]!);
+      }
+    }
+
+    if (!wasOpen) {
+      dialog.showModal();
+      setMenuOpen(true);
+    }
+    menu = createMenu({
+      root: dialog,
+      rootScreen: !paused,
+      onBack: paused ? () => command('pause') : undefined,
+      getGamepads: () => {
+        try {
+          return navigator.getGamepads?.() ?? [];
+        } catch (error) {
+          if (error instanceof DOMException && error.name === 'SecurityError') return [];
+          throw error;
+        }
+      },
+    });
+    return true;
+  }
+
   return {
-    update(run: RunState, paused: boolean, labels: { pickup: Marker; airport: Marker }) {
-      const stage = {
-        ready: 'Pick up one passenger',
-        pickup: 'Stop at pick-up',
-        airport: 'Passenger aboard · Drive to airport',
-        complete: 'Run complete',
-      }[run.phase];
-      set(goal, paused ? 'Paused' : stage);
-      set(hint, paused ? 'Select Resume to keep driving.' : routeHint(run));
-      set(time, timeText(run.elapsedTicks));
+    update(run: RunState, paused: boolean, labels: Record<'pickup' | 'airport' | 'hotel', Marker>) {
+      const stage = run.phase === 'dropoff' && run.active
+        ? `${run.active.passengers} aboard · Drive to ${destinationName(run.active.destination)}`
+        : 'Stop at pick-up';
+      set(goal, `Day ${run.day} · ${stage}`);
+      set(hint, routeHint(run));
+      set(time, clockText(run.durationTicks - run.elapsedTicks));
       set(crashes, String(run.crashes));
-      set(best, run.bestTicks === null ? '—' : timeText(run.bestTicks));
       const direction = run.van.speed < -0.05 ? 'Reverse · ' : '';
       set(speed, direction + Math.round(Math.abs(run.van.speed) * 3.6) + ' km/h');
-      set(pause, paused ? 'Resume' : 'Pause');
-      pause.disabled = run.phase === 'complete';
-      impact.hidden = paused || run.phase === 'complete' || run.lastCrashTick === null ||
+      const driving = run.phase === 'pickup' || run.phase === 'dropoff';
+      const menuOpen = paused || !driving;
+      pause.disabled = menuOpen;
+      restart.disabled = menuOpen;
+      impact.hidden = paused || !driving || run.lastCrashTick === null ||
         (run.elapsedTicks - run.lastCrashTick) * FIXED_DT > 1.2;
 
-      const announcement = paused ? 'Paused.' : {
-        ready: 'Ready. Start driving, then stop at the pick-up bay.',
-        pickup: 'Van started. Stop at the pick-up bay.',
-        airport: 'Passenger aboard. Stop at the airport bay.',
-        complete: `Run complete in ${timeText(run.elapsedTicks)}. Crashes ${run.crashes}. Best ${timeText(run.bestTicks ?? run.elapsedTicks)}.`,
-      }[run.phase];
-      if (announced !== announcement) {
-        announced = announcement;
-        set(live, announcement);
-      } else if (!paused && run.phase !== 'complete' && run.crashes > announcedCrash &&
+      const dayChanged = shownRun !== run;
+      if (showScreen(run, paused)) {
+        const announcement = dialog.open ? `${title.textContent}. ${detail.textContent}` : stage;
+        set(dialog.open ? get('menu-status') : live, announcement);
+      } else if (!paused && driving && run.crashes > announcedCrash &&
         run.elapsedTicks - lastCrashAnnouncement >= 120) {
         lastCrashAnnouncement = run.elapsedTicks;
         set(live, `Crash. ${run.crashes} total.`);
       }
-      if (run.crashes < announcedCrash) lastCrashAnnouncement = -Infinity;
+      runActions.inert = menuOpen;
+      if (menuOpen) runActions.setAttribute('aria-hidden', 'true');
+      else runActions.removeAttribute('aria-hidden');
+      if (dayChanged) lastCrashAnnouncement = -Infinity;
       announcedCrash = run.crashes;
-      mark(pickup, labels.pickup);
-      mark(airport, labels.airport);
+      for (const [name, marker] of Object.entries(labels)) {
+        const element = get(`${name}-label`);
+        element.hidden = !marker || dialog.open;
+        if (marker) {
+          element.style.left = `${marker.x}%`;
+          element.style.top = `${marker.y}%`;
+        }
+      }
     },
-    dispose() { abort.abort(); },
+    dispose() {
+      abort.abort();
+      menu?.dispose();
+      dialog.close();
+    },
   };
 }

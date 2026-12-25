@@ -2,9 +2,9 @@ import { FIXED_DT, SeededRng } from '@gm/sdk/core';
 import type { ActionFrame, HostApi } from '@ogm/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { AIRPORT, EAST, LANE, NORTH, PICKUP, SOUTH, clamp, distance, hitsCity, type Point } from '../src/city.js';
+import { AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, lanePose, vanRadius, type Point } from '../src/city.js';
 import { createGame } from '../src/game.js';
-import { createRun, routeHint, stepRun, trafficPoses, type DriveInput, type RunState } from '../src/sim.js';
+import { acceptRequest, createRun, routeHint, stepRun, trafficPoses, type DriveInput, type RunState } from '../src/sim.js';
 import { DEFAULT_DESIGN, levelDesignSchema } from '../src/tuning.js';
 
 const tuning = DEFAULT_DESIGN.globals;
@@ -24,8 +24,14 @@ function turnToward(state: RunState, target: Point) {
   return clamp(error * 2.2, -1, 1);
 }
 
+function airportRun(seed: number, knobs = tuning) {
+  const run = createRun(seed, knobs);
+  acceptRequest(run, 0);
+  return run;
+}
+
 function scriptedRun(seed: number) {
-  const state = createRun(seed);
+  const state = airportRun(seed);
   const course = [
     { x: LANE, z: PICKUP.z, stop: true, pace: 15 },
     { x: LANE, z: NORTH + 10, pace: 16.5 },
@@ -44,8 +50,8 @@ function scriptedRun(seed: number) {
     const { van } = state;
     const gap = distance(van, goal);
     if (!goal.stop && gap < 4.5) waypoint++;
-    if (waypoint === 0 && state.phase === 'airport') waypoint++;
-    if (state.phase === 'complete') return state;
+    if (waypoint === 0 && state.phase === 'dropoff') waypoint++;
+    if (state.trips === 1) return state;
 
     const remaining = distance(van, course[waypoint]!);
     const target = course[waypoint]!;
@@ -84,8 +90,8 @@ function scriptedRun(seed: number) {
 describe('fixed-step shuttle run', () => {
   it('lets a scripted driver pick up, navigate moving traffic and finish in the target time', () => {
     const run = scriptedRun(1);
-    expect(run, JSON.stringify({ van: run.van, crashes: run.crashes, leg: run.leg })).toMatchObject({
-      phase: 'complete', leg: 3, bestTicks: run.elapsedTicks,
+    expect(run, JSON.stringify({ van: run.van, crashes: run.crashes })).toMatchObject({
+      phase: 'requests', trips: 1, airportPeople: expect.any(Number),
     });
     expect(run.elapsedTicks / 60).toBeGreaterThanOrEqual(60);
     expect(run.elapsedTicks / 60).toBeLessThanOrEqual(90);
@@ -94,8 +100,8 @@ describe('fixed-step shuttle run', () => {
   });
 
   it('holds cruise below top speed, accelerates harder with Gas, and eases back to cruise', () => {
-    const cruising = createRun(1);
-    const boosting = createRun(1);
+    const cruising = airportRun(1);
+    const boosting = airportRun(1);
     hold(cruising, up, 60);
     hold(boosting, gas, 60);
     expect(boosting.van.speed).toBeGreaterThan(cruising.van.speed);
@@ -113,9 +119,9 @@ describe('fixed-step shuttle run', () => {
   });
 
   it('starts reversing from rest immediately and coasts to a stop when released', () => {
-    const run = createRun(1);
+    const run = airportRun(1);
     hold(run, coast, 60);
-    expect(run.elapsedTicks).toBe(0);
+    expect(run.elapsedTicks).toBe(60);
     hold(run, down, 1);
     expect(run.van.speed).toBeLessThan(0);
     expect(run.phase).toBe('pickup');
@@ -127,7 +133,7 @@ describe('fixed-step shuttle run', () => {
   });
 
   it('gives Down priority, brakes through zero with no delay, and steers backwards', () => {
-    const run = createRun(1);
+    const run = airportRun(1);
     hold(run, gas, 80);
     const forwardSpeed = run.van.speed;
     expect(forwardSpeed).toBeGreaterThan(4);
@@ -143,10 +149,10 @@ describe('fixed-step shuttle run', () => {
   });
 
   it.each([gas, down])('brakes to zero without crossing it, stays stopped and can steer while slowing', (drive) => {
-    const run = createRun(1);
+    const run = airportRun(1);
     const braking = { up: true, down: true, gas: true, brake: true, steer: 1 };
     hold(run, braking, 10);
-    expect(run).toMatchObject({ phase: 'ready', elapsedTicks: 0, van: { speed: 0 } });
+    expect(run).toMatchObject({ phase: 'pickup', elapsedTicks: 10, van: { speed: 0 } });
 
     hold(run, drive, 40);
     const initialSpeed = run.van.speed;
@@ -168,8 +174,8 @@ describe('fixed-step shuttle run', () => {
   });
 
   it('prompts for Brake in either bay in both directions', () => {
-    const run = createRun(1);
-    for (const phase of ['pickup', 'airport'] as const) {
+    const run = airportRun(1);
+    for (const phase of ['pickup', 'dropoff'] as const) {
       run.phase = phase;
       for (const speed of [3, -3]) {
         Object.assign(run.van, phase === 'pickup' ? PICKUP : AIRPORT, { speed });
@@ -179,7 +185,7 @@ describe('fixed-step shuttle run', () => {
   });
 
   it('requires stopping at pick-up and visiting it before the airport can finish a run', () => {
-    const run = createRun(1);
+    const run = airportRun(1);
     hold(run, gas, 60);
     Object.assign(run.van, AIRPORT, { speed: 0 });
     hold(run, coast, 1);
@@ -189,17 +195,17 @@ describe('fixed-step shuttle run', () => {
     expect(run.phase).toBe('pickup');
     run.van.speed = 0;
     hold(run, coast, 1);
-    expect(run.phase).toBe('airport');
+    expect(run.phase).toBe('dropoff');
     Object.assign(run.van, AIRPORT, { speed: 0 });
     hold(run, coast, 1);
-    expect(run.phase).toBe('complete');
+    expect(run.phase).toBe('requests');
     const finished = structuredClone(run);
     hold(run, gas, 60);
     expect(run).toEqual(finished);
   });
 
   it('counts one wall contact and can back away without resetting', () => {
-    const run = createRun(1);
+    const run = airportRun(1);
     hold(run, gas, 60);
     run.van.yaw = Math.PI / 2;
     hold(run, gas, 220);
@@ -217,7 +223,7 @@ describe('fixed-step shuttle run', () => {
   });
 
   it('loses speed on contact with a moving car and can drive again', () => {
-    const run = createRun(1);
+    const run = airportRun(1);
     const traffic = { ...tuning, 'traffic.count': 1, 'traffic.variation': 0 };
     run.traffic[0]!.progress = 100;
     const car = trafficPoses(run, traffic)[0]!;
@@ -231,12 +237,40 @@ describe('fixed-step shuttle run', () => {
     expect(run.crashes).toBe(1);
   });
 
+  it('queues traffic behind a van parked in its lane for the whole day without crashes', () => {
+    const run = airportRun(1);
+    const parked = { ...run.van };
+    for (let tick = 0; tick < run.durationTicks; tick++) {
+      stepRun(run, coast, tuning);
+      for (const car of trafficPoses(run, tuning)) {
+        expect(distance(car, START)).toBeGreaterThan(carRadius + vanRadius);
+      }
+    }
+    expect(run).toMatchObject({ phase: 'complete', crashes: 0, lastCrashTick: null, van: parked });
+    const [nearest] = trafficPoses(run, tuning)
+      .filter((car) => car.x === START.x && car.z > START.z)
+      .sort((a, b) => a.z - b.z);
+    expect(nearest?.z).toBeLessThan(START.z + carRadius + vanRadius + 0.8);
+  });
+
+  it('follows a slower van in the same lane', () => {
+    const traffic = { ...tuning, 'traffic.count': 1, 'traffic.variation': 0, 'van.topspeed': 3 };
+    const run = airportRun(1, traffic);
+    run.traffic[0]!.progress = 30;
+    Object.assign(run.van, lanePose(0, 40), { speed: 3 });
+    hold(run, gas, 180, traffic);
+    const car = trafficPoses(run, traffic)[0]!;
+    expect(run.crashes).toBe(0);
+    expect(car.z - run.van.z).toBeGreaterThan(carRadius + vanRadius);
+    expect(car.z - run.van.z).toBeLessThan(4);
+  });
+
   it('keeps traffic deterministic and applies tuning to active cars and van speed', () => {
-    const a = createRun(23);
-    const b = createRun(23);
+    const a = airportRun(23);
+    const b = airportRun(23);
     const spawn = trafficPoses(a, tuning);
     expect(trafficPoses(b, tuning)).toEqual(spawn);
-    expect(trafficPoses(createRun(24), tuning)).not.toEqual(spawn);
+    expect(trafficPoses(airportRun(24), tuning)).not.toEqual(spawn);
     hold(a, gas, 140, { ...tuning, 'traffic.count': 1, 'van.topspeed': 10 });
     hold(b, gas, 140, tuning);
     expect(a.van.speed).toBe(10);
@@ -253,6 +287,7 @@ describe('SDK game module', () => {
     const design = levelDesignSchema.parse({ globals: { 'van.cruisefraction': 0.4, 'traffic.count': 0 } });
     await game.module.mount(host, design);
     const touch = (actions: ActionFrame['actions']) => game.step({ tick: 0, playerIndex: 0, source: 'touch', actions });
+    touch({ ride1: true });
     for (let i = 0; i < 180; i++) touch({ direction: { x: 0, y: -1 } });
     expect(game.state().run.van.speed).toBeCloseTo(tuning['van.topspeed'] * 0.4);
     touch({ direction: { x: -1, y: 1 }, gas: true, up: true });
@@ -270,10 +305,11 @@ describe('SDK game module', () => {
         game.step({ tick: 0, playerIndex: 0, source: 'touch', actions: { direction: { x, y }, gas } });
       }
     };
+    game.step({ tick: 0, playerIndex: 0, source: 'pointer', actions: { ride1: true } });
     const van = game.state().run.van;
 
     holdStick(0.06, -0.08);
-    expect(game.state().run.phase).toBe('ready');
+    expect(van.speed).toBe(0);
     holdStick(0.4, -0.65);
     expect(van.speed).toBeGreaterThan(0);
     expect(van.steering).toBeGreaterThan(0);
@@ -296,7 +332,7 @@ describe('SDK game module', () => {
     expect(van.speed).toBeLessThan(0);
   });
 
-  it('applies tuning live, suspends the run, and restarts with the best time and seed', async () => {
+  it('applies tuning live, suspends the day, restarts its seed, and starts another day', async () => {
     const game = createGame();
     const host = { rng: new SeededRng(42) } as unknown as HostApi;
     const instance = await game.module.mount(host, DEFAULT_DESIGN);
@@ -304,6 +340,7 @@ describe('SDK game module', () => {
     expect(instance.applyDesign(levelDesignSchema.parse({ globals: { 'van.topspeed': 10 } }), [])).toBe('live');
     expect(game.tuning()['van.topspeed']).toBe(10);
     expect(game.tuning()['van.cruisefraction']).toBe(0.75);
+    step({ ride1: true });
     step({ gas: true });
     step({ pause: true });
     step({ pause: true, gas: true });
@@ -315,11 +352,72 @@ describe('SDK game module', () => {
     expect(game.state().run.elapsedTicks).toBe(2);
 
     const save = instance.serialize();
-    save.data.run.bestTicks = 3910;
+    save.data.run.airportPeople = 3;
     instance.restore(save);
     step({ restart: true });
-    expect(game.state().run).toEqual(createRun(42, 3910));
+    expect(game.state().run).toEqual(createRun(42, game.tuning()));
     step({ restart: true, gas: true });
-    expect(game.state().run.elapsedTicks).toBe(1);
+    expect(game.state().run.elapsedTicks).toBe(0);
+    step({ ride2: true });
+    expect(game.state().run.active?.destination).toBe('hotel');
+    game.state().run.elapsedTicks = game.state().run.durationTicks - 1;
+    step({});
+    expect(game.state().run.phase).toBe('complete');
+    step({ nextDay: true });
+    expect(game.state().run).toEqual(createRun(42, game.tuning(), 2));
+  });
+});
+
+describe('ride requests', () => {
+  it('generates a seeded mix and snapshots day settings when the day begins', () => {
+    const knobs = { ...emptyRoad, 'day.requests': 6, 'day.seconds': 90, 'day.hotelpay': 20 };
+    const run = createRun(12, knobs);
+    expect(run.requests).toEqual(createRun(12, knobs).requests);
+    expect(run.requests).not.toEqual(createRun(12, knobs, 2).requests);
+    expect(run.durationTicks).toBe(5400);
+    expect(run.requests).toHaveLength(6);
+    expect(run.requests.some(({ destination }) => destination === 'airport')).toBe(true);
+    expect(run.requests.some(({ destination }) => destination === 'hotel')).toBe(true);
+    for (const request of run.requests) {
+      expect(request.pay).toBe(request.destination === 'hotel' ? request.passengers * 20 : 0);
+    }
+    hold(run, gas, 60);
+    expect(run.elapsedTicks).toBe(0);
+  });
+
+  it('credits each stop once and keeps hotel pay separate from airport people', () => {
+    const run = createRun(9, emptyRoad);
+    const [airport, hotel] = run.requests;
+    acceptRequest(run, hotel!.slot);
+    acceptRequest(run, airport!.slot);
+    expect(run.active).toEqual(hotel);
+    Object.assign(run.van, PICKUP);
+    hold(run, coast, 1);
+    Object.assign(run.van, { x: EAST - LANE, z: HOTEL.z - 30, yaw: Math.PI });
+    expect(routeHint(run)).toMatch(/Hotel bay south/);
+    Object.assign(run.van, HOTEL);
+    hold(run, coast, 1);
+    expect(run).toMatchObject({ trips: 1, airportPeople: 0, hotelMoney: hotel!.pay });
+    const frozen = structuredClone(run);
+    hold(run, gas, 60);
+    expect(run).toEqual(frozen);
+    acceptRequest(run, airport!.slot);
+    Object.assign(run.van, PICKUP);
+    hold(run, coast, 1);
+    Object.assign(run.van, AIRPORT);
+    hold(run, coast, 10);
+    expect(run).toMatchObject({ trips: 2, airportPeople: airport!.passengers, hotelMoney: hotel!.pay });
+  });
+
+  it('closes the day before awarding a drop-off on the expiry tick', () => {
+    const run = airportRun(3);
+    Object.assign(run.van, PICKUP);
+    hold(run, coast, 1);
+    Object.assign(run.van, AIRPORT);
+    run.elapsedTicks = run.durationTicks - 1;
+    hold(run, coast, 20);
+    expect(run).toMatchObject({
+      phase: 'complete', elapsedTicks: run.durationTicks, active: null, trips: 0, airportPeople: 0, hotelMoney: 0,
+    });
   });
 });

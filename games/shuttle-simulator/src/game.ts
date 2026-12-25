@@ -1,7 +1,7 @@
 import type { ActionFrame, GameModule } from '@ogm/contracts';
 
-import { manifest } from './manifest.js';
-import { createRun, stepRun, type RunState } from './sim.js';
+import { manifest, rideActions } from './manifest.js';
+import { acceptRequest, createRun, stepRun, type RunState } from './sim.js';
 import { controls, DEFAULT_DESIGN, levelDesignSchema, type LevelDesign } from './tuning.js';
 
 interface GameSave {
@@ -11,13 +11,18 @@ interface GameSave {
   restartHeld: boolean;
 }
 
-function newSave(seed: number): GameSave {
-  return { run: createRun(seed), paused: false, pauseHeld: false, restartHeld: false };
+function newSave(seed: number, design = DEFAULT_DESIGN): GameSave {
+  return { run: createRun(seed, design.globals), paused: false, pauseHeld: false, restartHeld: false };
 }
 
 export function createGame() {
   let state = newSave(1);
   let design = DEFAULT_DESIGN;
+
+  function restore(data: GameSave) {
+    // The previous grey-box snapshot had no work day or request list.
+    state = data.run.day === undefined ? newSave(data.run.seed, design) : structuredClone(data);
+  }
 
   const module: GameModule<LevelDesign, GameSave> = {
     manifest,
@@ -25,7 +30,8 @@ export function createGame() {
     controls,
     async mount(host, initialDesign, save) {
       design = initialDesign;
-      state = save ? structuredClone(save.data) : newSave(host.rng.seed());
+      if (save) restore(save.data);
+      else state = newSave(host.rng.seed(), design);
       return {
         pause() {},
         resume() {},
@@ -36,14 +42,14 @@ export function createGame() {
         },
         serialize: () => ({ saveSchemaVersion: 1, data: structuredClone(state) }),
         restore(save) {
-          state = structuredClone(save.data);
+          restore(save.data);
         },
         net: {
           spawn() {},
           despawn() {},
           snapshot: () => ({ tick: state.run.elapsedTicks, state: structuredClone(state) }),
           applySnapshot(snapshot) {
-            state = structuredClone(snapshot.state as GameSave);
+            restore(snapshot.state as GameSave);
           },
           hud: () => ({ crashes: state.run.crashes }),
         },
@@ -62,15 +68,24 @@ export function createGame() {
       state.restartHeld = restart === true;
       state.pauseHeld = pause === true;
       if (restartPressed) {
-        state.run = createRun(state.run.seed, state.run.bestTicks);
+        state.run = createRun(state.run.seed, design.globals, state.run.day);
         state.paused = false;
         return;
       }
-      if (pausePressed && state.run.phase !== 'complete') {
+      if (pausePressed && (state.run.phase === 'pickup' || state.run.phase === 'dropoff')) {
         state.paused = !state.paused;
         return;
       }
       if (state.paused) return;
+      if (state.run.phase === 'complete') {
+        if (frame?.actions.nextDay === true) state.run = createRun(state.run.seed, design.globals, state.run.day + 1);
+        return;
+      }
+      if (state.run.phase === 'requests') {
+        const slot = rideActions.findIndex((action) => frame?.actions[action] === true);
+        acceptRequest(state.run, slot);
+        return;
+      }
       const stick = typeof direction === 'object' ? direction : undefined;
       const touch = frame?.source === 'touch';
       const x = stick?.x ?? 0;

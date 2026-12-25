@@ -4,7 +4,7 @@ import {
 } from 'three';
 
 import {
-  AIRPORT, BOUNDS, EAST, NORTH, PICKUP, ROAD_HALF, SOUTH, buildings, clamp, roads, type Box,
+  AIRPORT, BOUNDS, EAST, HOTEL, NORTH, PICKUP, ROAD_HALF, SOUTH, buildings, clamp, roads, type Box,
 } from './city.js';
 import { MAX_CARS, trafficPoses, type RunState } from './sim.js';
 import type { Tuning } from './tuning.js';
@@ -90,6 +90,8 @@ export function createScene() {
   const pickupLabel = bay(PICKUP, 9.3, PICKUP.z);
   const airportLabel = bay(AIRPORT, AIRPORT.x, SOUTH - 9.7);
 
+  const hotelLabel = bay(HOTEL, EAST - 9.3, HOTEL.z);
+
   const passenger = new Group();
   passenger.position.set(9.8, 0, 47.7);
   box(passenger, 0, 0.61, 0, 0.47, 1.22, 0.4, 0x657987);
@@ -174,11 +176,12 @@ export function createScene() {
           mesh.rotation.y = -car.yaw;
         }
       }
-      passenger.visible = state.phase === 'ready' || state.phase === 'pickup';
+      passenger.visible = state.phase === 'pickup';
       camera.getWorldPosition(eyeWorld);
       return {
         pickup: passenger.visible ? labelPosition(pickupLabel) : null,
-        airport: state.phase === 'airport' || state.phase === 'complete' ? labelPosition(airportLabel) : null,
+        airport: state.phase === 'dropoff' && state.active?.destination === 'airport' ? labelPosition(airportLabel) : null,
+        hotel: state.phase === 'dropoff' && state.active?.destination === 'hotel' ? labelPosition(hotelLabel) : null,
       };
     },
     dispose() {

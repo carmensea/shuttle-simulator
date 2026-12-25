@@ -9,13 +9,12 @@
   <body>
     <main>
       <canvas id="game" data-gm-play-area tabindex="0" aria-label="Shuttle driving area" aria-describedby="controls-help"></canvas>
-      <section id="hud" aria-label="Shuttle run">
+      <section id="hud" aria-label="Shuttle day">
         <h1 id="goal">Starting shuttle simulator…</h1>
         <p id="hint"></p>
         <dl class="stats">
-          <div><dt>Time</dt><dd id="time">0.0 s</dd></div>
+          <div><dt>Day clock</dt><dd id="time">5:00</dd></div>
           <div><dt>Crashes</dt><dd id="crashes">0</dd></div>
-          <div><dt>Best</dt><dd id="best">—</dd></div>
           <div><dt>Speed</dt><dd id="speed">0 km/h</dd></div>
         </dl>
         <div class="run-actions">
@@ -25,10 +24,10 @@
         <p id="controls-help">
           <span class="touch-help">Touch the lower-left area and drag the floating joystick. Up cruises, down slows and backs up, and sideways steers.</span>
           <span class="desktop-directions">Up cruises, Down slows and backs up, Left and Right steer.</span>
-          Hold Gas to speed up or Brake to stop. Release the driving controls to coast. Follow the bay signs.
+          Hold Gas to speed up or Brake to stop. Release the driving controls to coast. Choose a ride, then follow the bay signs. Airport rides count people. Hotel rides earn money. Menus stop the day clock.
           <span class="desk-help">
-            <span>Keyboard · Arrows or WASD. Shift for Gas, Space to brake, P to pause, R to restart.</span>
-            <span>Controller · D-pad or left stick. South button or right trigger for Gas. East button or left trigger to brake. Start to pause.</span>
+            <span>Keyboard · Arrows or WASD. Shift for Gas, Space to brake, P to pause, R to restart the day. Use arrows or Tab and Enter in menus.</span>
+            <span>Controller · D-pad or left stick. South button or right trigger for Gas. East button or left trigger to brake. Start to pause. Use the D-pad or left stick and south button in menus.</span>
           </span>
         </p>
       </section>
@@ -38,6 +37,14 @@
       <span id="pickup-label" class="badge marker" hidden aria-hidden="true">Pick-up</span>
       <span id="airport-label" class="badge marker" hidden aria-hidden="true">Airport</span>
 
+      <span id="hotel-label" class="badge marker" hidden aria-hidden="true">Hotel</span>
+
+      <dialog id="work-menu" aria-labelledby="menu-title" aria-describedby="menu-detail">
+        <h1 id="menu-title"></h1>
+        <p id="menu-detail"></p>
+        <div id="menu-choices" class="run-actions"></div>
+        <p id="menu-status" class="sr-only" role="status" aria-atomic="true"></p>
+      </dialog>
       <div id="preview-controls" role="group" aria-label="Touch driving controls" hidden></div>
     </main>
     <script type="module" src="/src/main.ts"></script>

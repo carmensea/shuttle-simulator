@@ -17,6 +17,7 @@ export const BOUNDS = { west: -14, east: EAST + 14, north: NORTH - 14, south: SO
 export const START = { x: LANE, z: 90 };
 export const PICKUP = { x: 5, z: 50, width: 6, depth: 14 };
 export const AIRPORT = { x: 27, z: SOUTH - 5, width: 14, depth: 6 };
+export const HOTEL = { x: EAST - 5, z: -38, width: 6, depth: 14 };
 export const vanRadius = 1.46;
 export const carRadius = 1.33;
 

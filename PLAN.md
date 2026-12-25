@@ -93,12 +93,19 @@ Every pack's licence file is read before use. Pack files are never committed.
 ## Build order
 
 1. **Setup:** scaffold from the 3D template; it runs, tests pass, one Open Game Maker commit pinned.
-2. **Grey-box drive:** plain boxes. Pick up one person, dodge traffic, reach the airport. **Owner plays: is driving fun?** Nothing else starts until yes.
-3. **One full day:** bags, seating, anger, full-red cooldown, airport vs hotel, gas.
+2. **Grey-box drive:** plain boxes. Pick up one person, dodge traffic, reach the airport. **Owner approved moving on with the grey boxes.** “We will iterate on the driving.”
+3. **One full day:** build Trips first, then bags, seating, anger, full-red cooldown and gas in later pieces.
 4. **One full week:** quota, money, sleep, lunch, oil, skills, returning guests, saves.
 5. **Level 1 obstacles:** all eight, plus the balance script.
 6. **Look and sound:** real models, HUD, music, phone speed, accessibility checks.
 7. **Private preview** through Open Game Maker's own checks. Publishing is a separate approval.
+
+## Step 3, piece 1 · Trips
+
+- **Owner’s:** A work day is about five minutes of play. Pick the next ride from a short list, one at a time. Only airport drop-offs count people. Hotel drop-offs pay money.
+- **Proposed:** Start with four seeded requests per day, carrying one to three passengers each, with both destinations available. Hotel rides pay $15 per passenger. Use 300 seconds on the fixed clock. The clock stops during menus and pause.
+- **Proposed:** Share one pick-up bay. The van stays at the last drop-off between rides. Use the clockwise grey-box loop to reach all three bays.
+- The day ends when time runs out or the list is finished. An unfinished ride earns nothing. Review airport passengers, hotel pay, trips and crashes, then start another day.
 
 ## Not in version 1
 

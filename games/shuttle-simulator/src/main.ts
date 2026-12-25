@@ -66,15 +66,20 @@ async function start() {
       });
       const sendControlFrame = (source: ActionFrame['source'], actions: ActionFrame['actions'], cancelPending?: boolean) =>
         runtime.acceptHostFrame({ ...frame(source, actions), cancelPending });
+      let touch: ReturnType<typeof import('./preview-touch.js').mountTouchControls> | undefined;
       if (standalone) {
         const { mountTouchControls } = await import('./preview-touch.js');
-        runtime.addCleanup(mountTouchControls(runtime.localPlayerIndex, (touchFrame) =>
-          runtime.acceptHostFrame({ ...touchFrame, tick: runtime.clock.tick })));
+        touch = mountTouchControls(runtime.localPlayerIndex, (touchFrame) =>
+          runtime.acceptHostFrame({ ...touchFrame, tick: runtime.clock.tick }));
+        runtime.addCleanup(touch.dispose);
       }
       const pollGamepad = createGamepadPoller(sendControlFrame);
       const hud = createHud((action) => {
         runtime.inject(frame('pointer', { [action]: true }));
-        if (action === 'restart' || game.state().paused) input.focus();
+      }, (open) => {
+        runtime.host.controls?.set({ layout: open ? 'menu' : 'gameplay' });
+        touch?.setEnabled(!open);
+        if (!open) input.focus();
       });
       runtime.addCleanup(() => hud.dispose());
 
@@ -109,7 +114,6 @@ async function start() {
       runtime.render();
       runtime.hooks.ready = true;
       document.documentElement.dataset.bootStage = 'ready';
-      if (standalone) input.focus();
       if (__GM_BUILD__ !== 'test') runtime.startLiveLoop();
     } catch (error) {
       runtime.dispose();

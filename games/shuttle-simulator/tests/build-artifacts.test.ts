@@ -47,6 +47,17 @@ describe('the build writes the files a published build needs', () => {
     });
   });
 
+  it('declares a separate host control set for menus', () => {
+    const published = gameManifestSchema.parse(readJson('manifest.json'));
+    expect(published.inputs.controls?.menu).toMatchObject({
+      stick: 'direction',
+      buttons: [
+        { action: 'menuConfirm', icon: 'confirm', behavior: 'tap' },
+        { action: 'menuBack', icon: 'back', behavior: 'tap' },
+      ],
+    });
+  });
+
   it('dist/design/design.json is the folded shuttle design', () => {
     const design = DesignDocSchema.parse(readJson('design/design.json'));
     expect(design.entities).toEqual(DEFAULT_DESIGN.entities);

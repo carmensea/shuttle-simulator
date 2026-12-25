@@ -14,6 +14,9 @@ const sliders = {
   'traffic.count': ['Traffic cars', 10, 0, 14, 1],
   'traffic.speed': ['Traffic speed (m/s)', 8, 3, 15, 0.5],
   'traffic.variation': ['Traffic speed variation', 0.25, 0, 0.45, 0.05],
+  'day.seconds': ['Day length (seconds)', 300, 60, 600, 1],
+  'day.requests': ['Ride requests per day', 4, 2, 6, 1],
+  'day.hotelpay': ['Hotel pay per passenger ($)', 15, 5, 50, 1],
 } as const;
 
 export type Tuning = Record<keyof typeof sliders, number>;
@@ -22,7 +25,7 @@ export const controls: ControlDecl[] = Object.entries(sliders).map(([id, [label,
   id,
   label,
   scope: 'global',
-  group: id.startsWith("van.") ? "Van handling" : "Traffic",
+  group: id.startsWith('day.') ? 'Trips' : id.startsWith('van.') ? 'Van handling' : 'Traffic',
   path: `/globals/${id}`,
   widget: { kind: 'slider', min, max, step },
   default: value,
@@ -31,7 +34,7 @@ export const controls: ControlDecl[] = Object.entries(sliders).map(([id, [label,
 const defaults = Object.fromEntries(Object.entries(sliders).map(([id, [, value]]) => [id, value])) as Tuning;
 const shape = Object.fromEntries(Object.entries(sliders).map(([id, [, value, min, max]]) => {
   const range = z.number().min(min).max(max);
-  return [id, (id === 'traffic.count' ? range.int() : range).default(value)];
+  return [id, (id === 'traffic.count' || id.startsWith('day.') ? range.int() : range).default(value)];
 })) as Record<keyof Tuning, z.ZodDefault<z.ZodNumber>>;
 
 export const levelDesignSchema = z.object({

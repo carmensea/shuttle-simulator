@@ -8,6 +8,7 @@ export function mountTouchControls(playerIndex: number, send: (frame: ActionFram
   const events = new AbortController();
   const { signal } = events;
   let driving = false;
+  let enabled = false;
   const overlay = new TouchOverlay({
     layer,
     inputs: manifest.inputs,
@@ -20,7 +21,10 @@ export function mountTouchControls(playerIndex: number, send: (frame: ActionFram
     },
   });
 
+  overlay.setEnabled(false);
+
   const release = () => {
+    if (!enabled) return;
     overlay.setEnabled(false);
     overlay.setEnabled(true);
   };
@@ -42,9 +46,16 @@ export function mountTouchControls(playerIndex: number, send: (frame: ActionFram
     }
   }, { signal });
 
-  return () => {
-    events.abort();
-    overlay.dispose();
-    layer.hidden = true;
+  return {
+    setEnabled(next: boolean) {
+      enabled = next;
+      overlay.setEnabled(next);
+      layer.inert = !next;
+    },
+    dispose() {
+      events.abort();
+      overlay.dispose();
+      layer.hidden = true;
+    },
   };
 }

@@ -1,10 +1,10 @@
 import { FIXED_DT, SeededRng } from '@gm/sdk/core';
 
 import {
-  AIRPORT, EAST, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone,
+  AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone,
   lanePose, lanes, vanRadius, type Lane, type Point,
 } from './city.js';
-import type { Tuning } from './tuning.js';
+import { DEFAULT_DESIGN, type Tuning } from './tuning.js';
 
 const STOP_SPEED = 0.45;
 export const MAX_CARS = 14;
@@ -29,21 +29,44 @@ interface TrafficCar {
   pace: number;
 }
 
+export interface RideRequest {
+  slot: number;
+  destination: 'airport' | 'hotel';
+  passengers: number;
+  pay: number;
+}
+
+const destinations = { airport: AIRPORT, hotel: HOTEL };
+
 export interface RunState {
   seed: number;
-  phase: 'ready' | 'pickup' | 'airport' | 'complete';
+  day: number;
+  phase: 'requests' | 'pickup' | 'dropoff' | 'complete';
+  durationTicks: number;
+  requests: RideRequest[];
+  active: RideRequest | null;
+  airportPeople: number;
+  hotelMoney: number;
+  trips: number;
+  result: string;
   elapsedTicks: number;
-  bestTicks: number | null;
   crashes: number;
   lastCrashTick: number | null;
   crashContact: boolean;
   van: Van;
   traffic: TrafficCar[];
-  leg: number;
 }
 
-export function createRun(seed: number, bestTicks: number | null = null): RunState {
-  const rng = new SeededRng(seed);
+export function createRun(seed: number, tuning = DEFAULT_DESIGN.globals, day = 1): RunState {
+  const daySeed = seed ^ Math.imul(day - 1, 0x9e3779b9);
+  const requestRng = new SeededRng(daySeed ^ 0x48ebd341);
+  const requests = Array.from({ length: tuning['day.requests'] }, (_, slot): RideRequest => {
+    // Include both destinations every morning.
+    const destination = (slot < 2 ? slot === 0 : requestRng.next() < 0.5) ? 'airport' : 'hotel';
+    const passengers = 1 + Math.floor(requestRng.next() * 3);
+    return { slot, destination, passengers, pay: destination === 'hotel' ? passengers * tuning['day.hotelpay'] : 0 };
+  });
+  const rng = new SeededRng(daySeed);
   const traffic = Array.from({ length: MAX_CARS }, (_, i): TrafficCar => {
     const lane = (i % 2) as Lane;
     // Even at maximum density, initial cars on a lane start well apart.
@@ -55,8 +78,10 @@ export function createRun(seed: number, bestTicks: number | null = null): RunSta
     };
   });
   return {
-    seed, phase: 'ready', elapsedTicks: 0, bestTicks, crashes: 0, lastCrashTick: null, crashContact: false,
-    van: { ...START, yaw: 0, speed: 0, steering: 0 }, traffic, leg: 0,
+    seed, day, phase: 'requests', durationTicks: Math.round(tuning['day.seconds'] / FIXED_DT),
+    requests, active: null, airportPeople: 0, hotelMoney: 0, trips: 0, result: '',
+    elapsedTicks: 0, crashes: 0, lastCrashTick: null, crashContact: false,
+    van: { ...START, yaw: 0, speed: 0, steering: 0 }, traffic,
   };
 }
 
@@ -102,10 +127,9 @@ function drive(state: RunState, input: DriveInput, tuning: Tuning): void {
   const clearance = carRadius + vanRadius;
   const trafficHit = cars.some((car) => {
     const gap = distance(next, car);
-    // Moving traffic can enter our footprint. Allow the driver to move out of contact.
-    return gap < clearance && gap <= distance(van, car);
+    return gap < clearance && gap < distance(van, car);
   });
-  const cityHit = hitsCity(next);
+  const cityHit = travel !== 0 && hitsCity(next);
   if (cityHit || trafficHit) {
     if (!state.crashContact) {
       state.crashes++;
@@ -121,54 +145,96 @@ function drive(state: RunState, input: DriveInput, tuning: Tuning): void {
   }
 }
 
-export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): void {
-  if (state.phase === 'complete' || (state.phase === 'ready' && (input.brake || (!input.up && !input.down && !input.gas)))) return;
-  if (state.phase === 'ready') state.phase = 'pickup';
-  state.elapsedTicks++;
-  for (const car of state.traffic) {
+function advanceTraffic(state: RunState, tuning: Tuning): void {
+  const cars = state.traffic.slice(0, tuning['traffic.count']);
+  const poses = trafficPoses(state, tuning);
+  // Use the same start-of-tick positions for every car, including cars in a queue.
+  for (const [index, car] of cars.entries()) {
     const metres = tuning['traffic.speed'] * (1 + car.pace * tuning['traffic.variation']) * FIXED_DT;
-    car.progress += car.lane === 0 ? metres : -metres;
-  }
-  drive(state, input, tuning);
-
-  const { van } = state;
-  const stopped = Math.abs(van.speed) <= STOP_SPEED;
-  if (state.phase === 'pickup' && stopped && inZone(van, PICKUP)) {
-    van.speed = 0;
-    state.phase = 'airport';
-  } else if (state.phase === 'airport') {
-    if (stopped && inZone(van, AIRPORT)) {
-      van.speed = 0;
-      state.phase = 'complete';
-      state.bestTicks = Math.min(state.bestTicks ?? state.elapsedTicks, state.elapsedTicks);
-    }
-    if (state.leg === 0 && van.z < NORTH + 14 && van.x > 12) state.leg++;
-    if (state.leg === 1 && van.x > EAST - 14 && van.z > NORTH + 12) state.leg++;
-    if (state.leg === 2 && van.z > SOUTH - 14 && van.x < EAST - 12) state.leg++;
+    const progress = car.progress + (car.lane === 0 ? metres : -metres);
+    const from = poses[index]!;
+    const next = lanePose(car.lane, progress);
+    const blockedBy = (obstacle: Point, clearance: number) => {
+      const dx = next.x - from.x;
+      const dz = next.z - from.z;
+      const along = ((obstacle.x - from.x) * dx + (obstacle.z - from.z) * dz) / (dx * dx + dz * dz);
+      // Let a car already near the obstacle move away from it.
+      if (along <= 0) return false;
+      const fraction = Math.min(along, 1);
+      return distance(obstacle, { x: from.x + dx * fraction, z: from.z + dz * fraction }) < clearance;
+    };
+    if (blockedBy(state.van, carRadius + vanRadius + 0.4)) continue;
+    if (cars.some((other, i) => other !== car && other.lane === car.lane &&
+      blockedBy(poses[i]!, 2 * carRadius + 0.4))) continue;
+    car.progress = progress;
   }
 }
 
-export function routeHint(state: RunState): string {
-  if (state.phase === 'ready') return 'Start driving, then stop in the marked pick-up bay.';
-  if (state.phase === 'complete') return 'Passenger dropped off. Restart to drive again.';
-  const { van } = state;
-  if (inZone(van, state.phase === 'pickup' ? PICKUP : AIRPORT)) {
-    return 'In bay. Hold Brake to stop.';
+export function acceptRequest(state: RunState, slot: number): void {
+  if (state.phase !== 'requests') return;
+  const request = state.requests.find((ride) => ride.slot === slot);
+  if (!request) return;
+  state.active = request;
+  state.requests = state.requests.filter((ride) => ride !== request);
+  state.phase = 'pickup';
+}
+
+export const destinationName = (destination: RideRequest['destination']) =>
+  destination === 'airport' ? 'Airport' : 'Hotel';
+
+export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): void {
+  if (state.phase === 'requests' || state.phase === 'complete' || !state.active) return;
+  state.elapsedTicks++;
+  if (state.elapsedTicks >= state.durationTicks) {
+    state.active = null;
+    state.phase = 'complete';
+    state.result = 'Time is up.';
+    return;
   }
+  advanceTraffic(state, tuning);
+  drive(state, input, tuning);
+
+  const { van, active } = state;
+  const zone = state.phase === 'pickup' ? PICKUP : destinations[active.destination];
+  if (Math.abs(van.speed) > STOP_SPEED || !inZone(van, zone)) return;
+  van.speed = 0;
   if (state.phase === 'pickup') {
-    return van.z < PICKUP.z - PICKUP.depth / 2
-      ? 'Pick-up bay behind you. Hold Down to back up.'
-      : `Pick-up bay · ${Math.round(distance(van, PICKUP))} m`;
+    state.phase = 'dropoff';
+    return;
   }
-  const turn = [
-    { x: LANE, z: NORTH + LANE },
-    { x: EAST - LANE, z: NORTH + LANE },
-    { x: EAST - LANE, z: SOUTH - LANE },
-  ][state.leg];
-  if (!turn && van.x < AIRPORT.x - AIRPORT.width / 2) {
-    return 'Airport bay behind you. Hold Down to back up.';
-  }
-  return turn
-    ? `Turn right at the corner · ${Math.round(distance(van, turn))} m`
-    : `Airport bay · ${Math.round(distance(van, AIRPORT))} m`;
+
+  state.trips++;
+  state.airportPeople += active.destination === 'airport' ? active.passengers : 0;
+  state.hotelMoney += active.pay;
+  state.result = active.destination === 'airport'
+    ? `${active.passengers} taken to the airport.` : `Hotel drop-off earned $${active.pay}.`;
+  state.active = null;
+  state.phase = state.requests.length ? 'requests' : 'complete';
+}
+
+// The city has four roads. Guide clockwise around the loop to the destination's road.
+const route = [
+  { turn: { x: LANE, z: NORTH + LANE }, heading: 'north', yaw: 0 },
+  { turn: { x: EAST - LANE, z: NORTH + LANE }, heading: 'east', yaw: Math.PI / 2 },
+  { turn: { x: EAST - LANE, z: SOUTH - LANE }, heading: 'south', yaw: Math.PI },
+  { turn: { x: LANE, z: SOUTH - LANE }, heading: 'west', yaw: -Math.PI / 2 },
+] as const;
+
+export function routeHint(state: RunState): string {
+  const { van, active, phase } = state;
+  if (!active) return '';
+  const pickup = phase === 'pickup';
+  const targetRoad = pickup ? 0 : active.destination === 'hotel' ? 2 : 3;
+  const zone = pickup ? PICKUP : destinations[active.destination];
+  const name = pickup ? 'Pick-up' : destinationName(active.destination);
+  if (inZone(van, zone)) return 'In bay. Hold Brake to stop.';
+  const gaps = [Math.abs(van.x), Math.abs(van.z - NORTH), Math.abs(van.x - EAST), Math.abs(van.z - SOUTH)];
+  const road = gaps.indexOf(Math.min(...gaps));
+  const { turn, heading, yaw } = route[road]!;
+  const ahead = (zone.x - van.x) * Math.sin(yaw) - (zone.z - van.z) * Math.cos(yaw);
+  const facing = Math.cos(van.yaw - yaw) > 0.7;
+  const metres = Math.round(distance(van, zone));
+  if (road === targetRoad && ahead >= 0) return `${name} bay ${heading} · ${metres} m`;
+  if (road === targetRoad && facing && metres < 24) return `${name} bay behind you. Hold Down to back up.`;
+  return `Head ${heading}, then turn right · ${Math.round(distance(van, turn))} m to corner`;
 }

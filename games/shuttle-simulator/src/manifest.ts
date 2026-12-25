@@ -2,6 +2,8 @@ import type { GameManifest, RigInputMapping } from '@ogm/contracts';
 
 import { controls } from './tuning.js';
 
+export const rideActions = ['ride1', 'ride2', 'ride3', 'ride4', 'ride5', 'ride6'] as const;
+
 export const mapping: RigInputMapping = {
   keyboard: {
     ArrowLeft: 'left', KeyA: 'left',
@@ -25,8 +27,18 @@ export const manifest: GameManifest = {
     actions: {
       direction: 'stick', up: 'button', down: 'button', left: 'button', right: 'button',
       gas: 'button', brake: 'button', pause: 'button', restart: 'button',
+      nextDay: 'button', menuConfirm: 'button', menuBack: 'button',
+      ...Object.fromEntries(rideActions.map((action) => [action, 'button' as const])),
     },
     controls: {
+      menu: {
+        layout: 'dpad',
+        stick: 'direction',
+        buttons: [
+          { action: 'menuConfirm', icon: 'confirm', label: 'Select', behavior: 'tap' },
+          { action: 'menuBack', icon: 'back', label: 'Back', behavior: 'tap' },
+        ],
+      },
       gameplay: {
         layout: 'stick',
         stickMode: 'floating',
@@ -54,6 +66,8 @@ export const manifest: GameManifest = {
         controls: controls.filter(({ id }) => id.startsWith('van.')).map(({ id }) => id) },
       { kind: 'controls', id: 'traffic', label: 'Traffic',
         controls: controls.filter(({ id }) => id.startsWith('traffic.')).map(({ id }) => id) },
+      { kind: 'controls', id: 'trips', label: 'Trips',
+        controls: controls.filter(({ id }) => id.startsWith('day.')).map(({ id }) => id) },
     ],
   }],
   palette: { categories: [], items: [] },
