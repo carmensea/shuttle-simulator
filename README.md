@@ -20,9 +20,12 @@ next turn and distance on desktop and phone. Drive past industrial warehouses
 and freight yards to the terminal and back.
 
 At every pick-up, stop in the bay and select **Get out**. Walk along the kerb
-and carry each bag to the rear luggage door. Select **Get in**, then
+and carry each bag to the rear luggage door. Pick up bags in any order. The diamond
+marks the closest waiting bag, and the HUD gives directions if you’re out of reach.
+Select **Get in**, then
 **Pick up passengers**. Wait for the group to board before driving away.
 Use E, the controller’s west button, or the labelled touch button at each step.
+On a phone you can tap the button while holding the joystick.
 **Easy luggage reach** in Help
 extends the interaction range. The shift clock keeps running while you load,
 and groups sometimes tip $1–$5. Day and week summaries show tips.

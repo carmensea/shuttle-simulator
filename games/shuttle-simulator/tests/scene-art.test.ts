@@ -87,7 +87,7 @@ describe('scene art', () => {
       run.elapsedTicks += 120;
       view.sync(run, settings);
       expect(door.quaternion.angleTo(closed)).toBeGreaterThan(0.5);
-      run.loading!.loaded = run.loading!.bags.length;
+      run.loading!.loadedBags = [...run.loading!.bags.keys()];
       run.loading!.doorTick = run.elapsedTicks;
       view.sync(run, settings);
       expect(door.quaternion.angleTo(closed)).toBeGreaterThan(0.5);
@@ -249,7 +249,7 @@ describe('scene art', () => {
         const coast = { steer: 0, up: false, down: false, gas: false, brake: false };
         stepRun(run, coast, tuning);
         stepRun(run, { ...coast, action: true }, tuning);
-        run.loading!.loaded = run.loading!.bags.length;
+        run.loading!.loadedBags = [...run.loading!.bags.keys()];
         run.loading!.boardingTick = run.elapsedTicks;
         run.loading!.walker = null;
         run.elapsedTicks += 35;

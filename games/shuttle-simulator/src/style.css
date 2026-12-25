@@ -222,5 +222,5 @@ main:has(#work-menu[open]) :is(#hud, #gps) { visibility: hidden; }
 #luggage-action { min-height: 48px; }
 .action-shortcut { display: block; font-size: 0.75rem; font-weight: 400; }
 @media (pointer: coarse) { .action-shortcut { display: none; } }
-#luggage-action[aria-disabled='true'] { background: #302c27; color: #d3cbc0; cursor: default; }
+#hint.action-feedback { color: #ffd577; }
 #luggage-reach[aria-pressed='true'] { border-color: #ffd577; }

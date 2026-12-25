@@ -37,6 +37,16 @@ export function createGame() {
     state.run.ticketTotal ??= 0;
     state.run.lastCharge ??= null;
     state.run.loading ??= null;
+    if (state.run.loading && state.run.loading.loadedBags === undefined) {
+      // Schema 1 originally stored a loaded prefix and the next bag as a boolean.
+      const { loaded, carrying, ...stop } = state.run.loading as unknown as
+        Omit<NonNullable<RunState['loading']>, 'loadedBags' | 'carriedBag'> & { loaded: number; carrying: boolean };
+      state.run.loading = {
+        ...stop,
+        loadedBags: stop.bags.slice(0, loaded).map((_, index) => index),
+        carriedBag: carrying ? loaded : null,
+      };
+    }
     state.run.tips ??= 0;
     state.run.priorTips ??= 0;
     state.run.lastTip ??= null;

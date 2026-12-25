@@ -2,7 +2,7 @@ import { InstancedMesh, Matrix4, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { AIRPORT, PICKUP } from '../src/city.js';
-import { luggageTarget, seatPosition } from '../src/luggage.js';
+import { bagPosition, luggageTarget, seatPosition } from '../src/luggage.js';
 import { createScene } from '../src/scene.js';
 import { acceptRequest, createRun, stepRun } from '../src/sim.js';
 import { DEFAULT_DESIGN } from '../src/tuning.js';
@@ -82,9 +82,28 @@ describe('driver view', () => {
       expect(Math.abs(projected.y)).toBeLessThan(0.8);
       expect(projected.z).toBeLessThan(1);
 
+      const later = stop.bags.length - 1;
+      const laterPosition = bagPosition(run.van, later);
+      const cases = view.scene.getObjectByName('pickup-luggage')!.children;
+      const held = view.camera.getObjectByName('carried-luggage')!.children;
+      Object.assign(stop.walker!, laterPosition);
+      view.sync(run, knobs);
+      expect(marker.position).toMatchObject(laterPosition);
+      stepRun(run, { ...coast, action: true }, knobs);
+      view.sync(run, knobs);
+      expect(cases[stop.bags[later]!]!.visible).toBe(false);
+      expect(cases[stop.bags[0]!]!.visible).toBe(true);
+      expect(held.filter((bag) => bag.visible)).toEqual([held[stop.bags[later]!]!]);
+      Object.assign(stop.walker!, luggageTarget(stop, run.van).point);
+      stepRun(run, { ...coast, action: true }, knobs);
+      view.sync(run, knobs);
+      expect(cases[stop.bags[later]!]!.visible).toBe(false);
+      expect(cases[stop.bags[0]!]!.position).toMatchObject(bagPosition(run.van, 0));
+      expect(held.some((bag) => bag.visible)).toBe(false);
+
       // Exercise the hatch and camera after the last load.
       Object.assign(stop.walker!, seatPosition(run.van));
-      stop.loaded = stop.bags.length;
+      stop.loadedBags = [...stop.bags.keys()];
       view.sync(run, knobs);
       expect(marker.position.x).toBe(luggageTarget(stop, run.van).point.x);
       expect(hatch.rotation.x).toBe(0);
@@ -109,7 +128,7 @@ describe('driver view', () => {
       stepRun(run, coast, knobs);
       stepRun(run, { ...coast, action: true }, knobs);
       const stop = run.loading!;
-      stop.loaded = stop.bags.length;
+      stop.loadedBags = [...stop.bags.keys()];
       Object.assign(stop.walker!, seatPosition(run.van));
       stepRun(run, { ...coast, action: true }, knobs);
       stepRun(run, { ...coast, action: true }, knobs);

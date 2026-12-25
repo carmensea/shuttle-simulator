@@ -294,6 +294,7 @@ export function createScene(prefersReducedMotion = () => false) {
   scene.add(luggage);
   const bags = bagStyles.map((style) => makeBag(luggage, style));
   const hands = new Group();
+  hands.name = 'carried-luggage';
   hands.position.set(0.37, -0.66, -0.88);
   camera.add(hands);
   const heldBags = bagStyles.map((style) => {
@@ -472,9 +473,9 @@ export function createScene(prefersReducedMotion = () => false) {
         camera.position.set(walker.x, 1.63, walker.z);
         camera.rotation.set(-Math.PI / 16, -walker.yaw, 0, 'YXZ');
         const { point } = luggageTarget(stop, state.van);
-        luggageMarker.position.set(point.x, stop.carrying ? 1.43 : 1.05, point.z);
+        luggageMarker.position.set(point.x, stop.carriedBag !== null ? 1.43 : 1.05, point.z);
         luggageMarker.rotation.y = -walker.yaw;
-        const opening = stop.loaded < stop.bags.length;
+        const opening = stop.loadedBags.length < stop.bags.length;
         const seconds = prefersReducedMotion() ? Infinity : (state.elapsedTicks - stop.doorTick) * FIXED_DT;
         hatch.rotation.x = (opening ? 1 : -1) * Math.min(1, seconds / 0.55) * 1.25 + (opening ? 0 : 1.25);
         if (luggageAnimation) {
@@ -499,12 +500,12 @@ export function createScene(prefersReducedMotion = () => false) {
       luggageMarker.visible = !!walker;
       for (const [style, bag] of bags.entries()) {
         const index = stop?.bags.indexOf(style) ?? -1;
-        bag.visible = !!stop && index >= stop.loaded && !(index === stop.loaded && stop.carrying);
+        bag.visible = !!stop && index >= 0 && !stop.loadedBags.includes(index) && index !== stop.carriedBag;
         if (bag.visible) {
           const point = bagPosition(state.van, index);
           bag.position.set(point.x, 0, point.z);
         }
-        heldBags[style]!.visible = !!walker && !!stop?.carrying && index === stop.loaded;
+        heldBags[style]!.visible = !!walker && index === stop?.carriedBag;
       }
       const traffic = trafficPoses(state, tuning);
       for (const [i, { root, wheels }] of cars.entries()) {

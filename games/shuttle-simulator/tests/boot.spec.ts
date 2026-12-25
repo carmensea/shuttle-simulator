@@ -4,7 +4,7 @@ import { FIXED_DT } from '@gm/sdk/core';
 import { expect, test, type Page } from '@playwright/test';
 import type {} from '@gm/sdk/test';
 import { distance, inZone, PICKUP, type Point } from '../src/city.js';
-import { headingTo, luggageTarget, seatPosition } from '../src/luggage.js';
+import { bagPosition, headingTo, luggageTarget, seatPosition } from '../src/luggage.js';
 import type { RunState } from '../src/sim.js';
 import { DEFAULT_DESIGN } from '../src/tuning.js';
 
@@ -29,6 +29,13 @@ const advance = (page: Page, ms: number) => page.evaluate((duration) => window.a
 const menu = (page: Page) => page.getByRole('dialog');
 const requests = (page: Page) => page.getByRole('heading', { name: 'Day 1 ride requests' });
 const menuStatus = (page: Page) => menu(page).getByRole('status');
+
+async function restoreRun(page: Page, update: (run: RunState) => void) {
+  const { tick, state } = await snapshot(page);
+  update(state.run);
+  await page.evaluate(({ tick, state }) => window.__gm?.restore({ saveSchemaVersion: 1, data: state }, tick), { tick, state });
+  await advance(page, 17);
+}
 
 async function chooseAirport(page: Page) {
   const ride = menu(page).getByRole('button', { name: /^Airport/ }).first();
@@ -87,7 +94,7 @@ test('plays a full pick-up and drives off with the passengers', async ({ page },
     const ready = await run();
     await expect(actionButton).toHaveAccessibleName('Pick up bag');
     await walkTo(luggageTarget(ready.loading!, ready.van).point);
-    await expect(actionButton).toHaveAttribute('aria-disabled', 'false');
+    await expect(actionButton).toBeEnabled();
     await action();
     await expect(luggage).toHaveText(`Bags loaded ${loaded} of ${bagCount} · Load at luggage door`);
     if (loaded === 0) await screenshot('02-carry-bag');
@@ -97,9 +104,10 @@ test('plays a full pick-up and drives off with the passengers', async ({ page },
     const rear = luggageTarget(carrying.loading!, carrying.van).point;
     // Approach the rear door from the kerb side to stay clear of the van body.
     await walkTo({ x: seatPosition(carrying.van).x, z: rear.z });
-    await expect(actionButton).toHaveAttribute('aria-disabled', 'false');
+    await expect(actionButton).toBeEnabled();
     await action();
-    expect((await run()).loading).toMatchObject({ loaded: loaded + 1, carrying: false });
+    expect((await run()).loading!.loadedBags).toHaveLength(loaded + 1);
+    expect((await run()).loading!.carriedBag).toBeNull();
   }
 
   await expect(luggage).toHaveText(`Bags loaded ${bagCount} of ${bagCount} · Get back in`);
@@ -107,7 +115,7 @@ test('plays a full pick-up and drives off with the passengers', async ({ page },
   const loaded = await run();
   await walkTo(seatPosition(loaded.van));
   await expect(actionButton).toHaveAccessibleName('Get in');
-  await expect(actionButton).toHaveAttribute('aria-disabled', 'false');
+  await expect(actionButton).toBeEnabled();
   await action();
   expect(await run()).toMatchObject({ phase: 'loading', loading: { walker: null } });
   await expect(page.locator('#on-board')).toHaveText('On board 0');
@@ -347,6 +355,34 @@ for (const viewport of [
   });
 }
 
+test('picks a later bag first and leaves the first bag available', async ({ page }) => {
+  await boot(page);
+  await restoreRun(page, (run) => Object.assign(run.van, PICKUP, { speed: 0 }));
+  const button = page.locator('#luggage-action');
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await advance(page, 34);
+
+  const { run } = (await snapshot(page)).state as { run: RunState };
+  const last = run.loading!.bags.length - 1;
+  await restoreRun(page, (run) => Object.assign(run.loading!.walker!, bagPosition(run.van, last)));
+  await expect(page.locator('#luggage-status')).toContainText(`Pick up bag ${last + 1}`);
+  await button.click();
+  await advance(page, 34);
+  expect((await snapshot(page)).state.run.loading.carriedBag).toBe(last);
+
+  await restoreRun(page, (run) => Object.assign(run.loading!.walker!, luggageTarget(run.loading!, run.van).point));
+  // A click without a pointer sequence also activates the native button.
+  await button.evaluate((element: HTMLButtonElement) => element.click());
+  await advance(page, 34);
+  expect((await snapshot(page)).state.run.loading.loadedBags).toEqual([last]);
+  await restoreRun(page, (run) => Object.assign(run.loading!.walker!, bagPosition(run.van, 0)));
+  await expect(page.locator('#luggage-status')).toContainText('Pick up bag 1');
+  await button.click();
+  await advance(page, 34);
+  expect((await snapshot(page)).state.run.loading).toMatchObject({ loadedBags: [last], carriedBag: 0 });
+});
+
 for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 667, height: 375 }]) {
   test.describe(`touch at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
@@ -378,7 +414,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       const luggage = page.locator('#luggage-status');
       await expect(action).toBeInViewport({ ratio: 1 });
       await expect(page.getByRole('region', { name: 'GPS' })).toBeInViewport({ ratio: 1 });
-      await expect(action).toHaveAttribute('aria-disabled', 'false');
+      await expect(action).toBeEnabled();
       await expect(luggage).toHaveText(/Bags loaded 0 of [234] · Get out/);
       await action.tap();
       await advance(page, 17);
@@ -393,7 +429,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
 
       const seated = await snapshot(page);
       const stop = seated.state.run.loading;
-      stop.loaded = stop.bags.length;
+      stop.loadedBags = [...stop.bags.keys()];
       stop.walker = null;
       await page.evaluate(({ tick, state }) => window.__gm?.restore({ saveSchemaVersion: 1, data: state }, tick), seated);
       await advance(page, 17);
@@ -408,6 +444,64 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       await advance(page, 3_200);
       await expect(page.locator('#on-board')).toHaveText(`On board ${run.active.passengers}`);
       await expect(page.getByRole('button', { name: 'Gas', exact: true })).toBeVisible();
+    });
+
+    test('walks with the touch joystick and picks up a bag with a second finger', async ({ page }) => {
+      await boot(page);
+      await restoreRun(page, (run) => Object.assign(run.van, PICKUP, { speed: 0 }));
+      const action = page.locator('#luggage-action');
+      await action.tap();
+      await advance(page, 34);
+      await expect(action).toHaveAccessibleName('Pick up bag');
+      const { run } = (await snapshot(page)).state as { run: RunState };
+      const start = run.loading!.walker!;
+      const firstBag = bagPosition(run.van, 0);
+      await action.tap();
+      await advance(page, 34);
+      await expect(page.locator('#hint')).toHaveText('Walk closer to a bag: walk forward, 3 m');
+      await expect(page.locator('#luggage-announcement')).toHaveText('Walk closer to a bag: walk forward, 3 m');
+      await expect(action).toBeInViewport({ ratio: 1 });
+
+      const zone = (await page.locator('[data-ogm-stick-zone="direction"]').boundingBox())!;
+      const stickStart = { id: 1, x: Math.round(zone.width * 0.7), y: Math.round(zone.y + zone.height * 0.65) };
+      const stickForward = { ...stickStart, y: stickStart.y - 45 };
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stickStart] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [stickForward] });
+      await advance(page, 500);
+      const walking = (await snapshot(page)).state.run.loading.walker;
+      expect(distance(walking, firstBag)).toBeLessThan(distance(start, firstBag) - 0.5);
+      await expect(page.locator('#hint')).toBeHidden();
+
+      await action.evaluate((button: HTMLButtonElement) => {
+        button.addEventListener('pointerdown', (event) => {
+          button.dataset.secondTouch = String(event.pointerType === 'touch' && !event.isPrimary);
+        });
+        button.addEventListener('click', () => { button.dataset.clicked = 'true'; });
+      });
+      const box = (await action.boundingBox())!;
+      const tap = { id: 2, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stickForward, tap] });
+      await expect(action).toHaveAttribute('data-second-touch', 'true');
+      await advance(page, 100);
+      const withTwoFingers = (await snapshot(page)).state.run.loading;
+      expect(distance(withTwoFingers.walker, firstBag)).toBeLessThan(distance(walking, firstBag));
+      expect(withTwoFingers.carriedBag).toBeNull();
+      // CDP touchEnd releases all contacts in the gesture.
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await advance(page, 34);
+      await expect(action).toHaveAccessibleName('Load bag');
+      await expect(action).not.toHaveAttribute('data-clicked', 'true');
+      expect((await snapshot(page)).state.run.loading).toMatchObject({ loadedBags: [], carriedBag: 0 });
+
+      // Some browsers emit a touch-generated click after pointerup for a tap.
+      await action.evaluate((button) => button.dispatchEvent(new PointerEvent('click', {
+        bubbles: true, detail: 1, pointerType: 'touch',
+      })));
+      await advance(page, 34);
+      const afterClick = (await snapshot(page)).state.run.loading;
+      expect(afterClick).toMatchObject({ loadedBags: [], carriedBag: 0 });
+      expect(afterClick.reachMiss).toBeUndefined();
     });
 
     test('keeps GPS readable and clear of the road centre and driving controls', async ({ page }) => {

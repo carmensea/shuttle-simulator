@@ -1,8 +1,7 @@
 import { FIXED_DT } from '@gm/sdk/core';
 import { createMenu } from '@gm/sdk/menu';
 
-import { distance } from './city.js';
-import { canHandleLuggage, headingTo, luggageTarget, pickupActionLabel } from './luggage.js';
+import { luggageGuidance, luggageTarget, pickupActionLabel, type LoadingStop } from './luggage.js';
 import { rideActions } from './manifest.js';
 import { routeInstruction, stopNames, type Route } from './navigation.js';
 import { createRouteMap } from './route-map.js';
@@ -34,6 +33,8 @@ export function createHud(command: (action: Command) => void, focusGame: () => v
   const gpsAnnouncement = get('gps-announcement');
   let lastInstruction = '';
   const luggageStatus = get('luggage-status');
+  const luggageAnnouncement = get('luggage-announcement');
+  let announcedMiss: LoadingStop['reachMiss'];
   const luggageControls = get('luggage-controls');
   const luggageAction = get<HTMLButtonElement>('luggage-action');
   const luggageActionLabel = get('luggage-action-label');
@@ -63,8 +64,19 @@ export function createHud(command: (action: Command) => void, focusGame: () => v
   const choices = get('menu-choices');
   const rules = get('menu-rules');
 
-  luggageAction.addEventListener('click', () => {
-    if (luggageAction.getAttribute('aria-disabled') === 'false') command('action');
+  const activateLuggage = () => {
+    if (!luggageControls.hidden) command('action');
+  };
+  luggageAction.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch') luggageAction.setPointerCapture(event.pointerId);
+  }, { signal: abort.signal });
+  luggageAction.addEventListener('pointerup', (event) => {
+    if (event.pointerType === 'touch' && luggageAction.hasPointerCapture(event.pointerId) &&
+        luggageAction.contains(document.elementFromPoint(event.clientX, event.clientY))) activateLuggage();
+  }, { signal: abort.signal });
+  luggageAction.addEventListener('click', (event) => {
+    // Physical touch activates on release, even when the joystick owns the first finger.
+    if (event.detail === 0 || !(event instanceof PointerEvent) || event.pointerType !== 'touch') activateLuggage();
   }, { signal: abort.signal });
   luggageReach.addEventListener('click', () => command('toggleLuggageReach'), { signal: abort.signal });
   pause.addEventListener('click', () => command('pause'), { signal: abort.signal });
@@ -230,20 +242,18 @@ export function createHud(command: (action: Command) => void, focusGame: () => v
       set(goal, `Day ${run.day} · ${stage}`);
       const target = stop && walker && luggageTarget(stop, run.van);
       const label = stop ? pickupActionLabel(stop) : '';
-      const ready = !!stop && canHandleLuggage(stop, run.van, easierLuggage);
-      let guidance = '';
-      if (target && walker && !ready) {
-        const angle = headingTo(walker, target.point) - walker.yaw;
-        const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
-        const metres = Math.ceil(distance(walker, target.point));
-        guidance = Math.abs(turn) < 0.44 ? `Walk forward · ${metres} m`
-          : `Turn ${turn > 0 ? 'right' : 'left'} · ${metres} m`;
+      const guidance = stop && target && luggageGuidance(stop, target, easierLuggage);
+      const miss = stop?.reachMiss;
+      const recentMiss = miss && (run.elapsedTicks - miss.tick) * FIXED_DT < 4 ? miss : undefined;
+      set(hint, guidance || (run.phase === 'freeDrive' ? 'Drive until the shift ends at 5:00 PM.' : ''));
+      hint.classList.toggle('action-feedback', !!guidance && !!recentMiss);
+      if (recentMiss !== announcedMiss) {
+        announcedMiss = recentMiss;
+        luggageAnnouncement.replaceChildren(recentMiss?.message ?? '');
       }
-      set(hint, stop ? guidance : run.phase === 'freeDrive' ? 'Drive until the shift ends at 5:00 PM.' : '');
-      const luggageText = stop ? `Bags loaded ${stop.loaded} of ${stop.bags.length}${boarding ? '' : ` · ${target ? target.label : label}`}` : '';
+      const luggageText = stop ? `Bags loaded ${stop.loadedBags.length} of ${stop.bags.length}${boarding ? '' : ` · ${target ? target.label : label}`}` : '';
       set(luggageStatus, luggageText);
       set(luggageActionLabel, label);
-      luggageAction.setAttribute('aria-disabled', String(!ready));
       luggageReach.setAttribute('aria-pressed', String(easierLuggage));
       speedStat.hidden = !!stop;
       restart.hidden = !!walker;

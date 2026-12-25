@@ -4,7 +4,7 @@ import {
   AIRPORT, HOTEL, PICKUP, ROAD_HALF, START, carRadius, clamp, distance, hitsCity, inZone,
   lanePose, lanes, vanRadius, type Lane, type Point,
 } from './city.js';
-import { bagPosition, boardedCount, canHandleLuggage, createLoadingStop, headingTo, PARKED_X, seatPosition, walk, type LoadingStop } from './luggage.js';
+import { boardedCount, createLoadingStop, headingTo, luggageGuidance, luggageTarget, PARKED_X, seatPosition, walk, type LoadingStop } from './luggage.js';
 import { lightAt, signalPosition, signals, trafficStops } from './signals.js';
 import { AIRPORT_QUOTA, DEFAULT_DESIGN, WEEK_BONUS, WEEK_DAYS, type Tuning } from './tuning.js';
 
@@ -372,29 +372,36 @@ function handleLoading(state: RunState, stop: LoadingStop, input: DriveInput) {
   if (stop.walker) {
     walk(stop.walker, van, input.steer, input.stride ?? (Number(input.up) - Number(input.down)));
   }
-  if (!input.action || !canHandleLuggage(stop, van, input.easierLuggage ?? false)) return;
+  if (!input.action) return;
+  const target = luggageTarget(stop, van);
+  const guidance = luggageGuidance(stop, target, input.easierLuggage ?? false);
+  if (guidance) {
+    stop.reachMiss = { tick: state.elapsedTicks, message: guidance };
+    return;
+  }
+  delete stop.reachMiss;
   if (!stop.walker) {
-    if (stop.loaded === stop.bags.length) {
+    if (stop.loadedBags.length === stop.bags.length) {
       stop.boardingTick = state.elapsedTicks;
       return;
     }
     // Finish parking straight at the kerb so either approach to the bay gives a safe exit.
     Object.assign(van, { x: PARKED_X, yaw: 0, steering: 0 });
-    const seat = seatPosition(van);
-    stop.walker = { ...seat, yaw: headingTo(seat, bagPosition(van, 0)) };
+    stop.walker = { ...seatPosition(van), yaw: 0 };
+    stop.walker.yaw = headingTo(stop.walker, luggageTarget(stop, van).point);
     stop.doorTick = state.elapsedTicks;
-  } else if (stop.carrying) {
-    stop.carrying = false;
-    stop.loaded++;
-    if (stop.loaded === stop.bags.length) {
+  } else if (stop.carriedBag !== null) {
+    stop.loadedBags.push(stop.carriedBag);
+    stop.carriedBag = null;
+    if (stop.loadedBags.length === stop.bags.length) {
       stop.doorTick = state.elapsedTicks;
       if (stop.tip) {
         state.tips += stop.tip;
         state.lastTip = { amount: stop.tip, tick: state.elapsedTicks };
       }
     }
-  } else if (stop.loaded < stop.bags.length) {
-    stop.carrying = true;
+  } else if (target.bagIndex !== undefined) {
+    stop.carriedBag = target.bagIndex;
   } else {
     stop.walker = null;
   }

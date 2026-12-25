@@ -11,6 +11,8 @@ const WALK_MAX_X = 11.5;
 const WALK_DEPTH = 4.6;
 const BODY_EDGE = PARKED_X + SHUTTLE.width / 2 + 0.22;
 const BODY_END = SHUTTLE.length / 2 + 0.22;
+const REACH = 2.5;
+const EASY_REACH = 3.75;
 
 export const bagStyles = [
   { name: 'Red upright case', color: 0xa34036, size: [0.48, 0.69, 0.31] },
@@ -25,12 +27,13 @@ export interface Walker extends Point {
 
 export interface LoadingStop {
   bags: number[];
-  loaded: number;
-  carrying: boolean;
+  loadedBags: number[];
+  carriedBag: number | null;
   walker: Walker | null;
   tip: number;
   doorTick: number;
   boardingTick?: number;
+  reachMiss?: { tick: number; message: string };
 }
 
 const BOARDING_WALK_SECONDS = 1.4;
@@ -52,7 +55,7 @@ export function createLoadingStop(daySeed: number, slot: number): LoadingStop {
   const count = 2 + Math.floor(rng.next() * 3);
   const styles = bagStyles.map((_, index) => index);
   const bags = Array.from({ length: count }, () => styles.splice(Math.floor(rng.next() * styles.length), 1)[0]!);
-  return { bags, loaded: 0, carrying: false, walker: null, tip: rng.next() < 0.5 ? 1 + Math.floor(rng.next() * 5) : 0, doorTick: 0 };
+  return { bags, loadedBags: [], carriedBag: null, walker: null, tip: rng.next() < 0.5 ? 1 + Math.floor(rng.next() * 5) : 0, doorTick: 0 };
 }
 
 export function bagPosition(van: Point, index: number): Point {
@@ -66,24 +69,44 @@ export function headingTo(from: Point, to: Point) {
   return Math.atan2(to.x - from.x, from.z - to.z);
 }
 
-export function luggageTarget(stop: LoadingStop, van: Point) {
+interface LuggageTarget {
+  label: string;
+  point: Point;
+  bagIndex?: number;
+}
+
+export function luggageTarget(stop: LoadingStop, van: Point): LuggageTarget {
   if (!stop.walker) return { label: 'Get out', point: seatPosition(van) };
-  if (stop.carrying) return { label: 'Load at luggage door', point: rearPosition(van) };
-  if (stop.loaded === stop.bags.length) return { label: 'Get back in', point: seatPosition(van) };
-  const { name } = bagStyles[stop.bags[stop.loaded]!]!;
-  return { label: `Pick up bag ${stop.loaded + 1} · ${name}`, point: bagPosition(van, stop.loaded) };
+  if (stop.carriedBag !== null) return { label: 'Load at luggage door', point: rearPosition(van) };
+  let nearest: { bagIndex: number; point: Point; distance: number } | undefined;
+  for (const index of stop.bags.keys()) {
+    if (stop.loadedBags.includes(index)) continue;
+    const point = bagPosition(van, index);
+    const metres = distance(stop.walker, point);
+    if (!nearest || metres < nearest.distance) nearest = { bagIndex: index, point, distance: metres };
+  }
+  if (!nearest) return { label: 'Get back in', point: seatPosition(van) };
+  const { name } = bagStyles[stop.bags[nearest.bagIndex]!]!;
+  return { point: nearest.point, bagIndex: nearest.bagIndex, label: `Pick up bag ${nearest.bagIndex + 1} · ${name}` };
 }
 
 export function pickupActionLabel(stop: LoadingStop) {
   if (stop.boardingTick !== undefined) return 'Boarding passengers';
-  if (!stop.walker) return stop.loaded === stop.bags.length ? 'Pick up passengers' : 'Get out';
-  if (stop.carrying) return 'Load bag';
-  return stop.loaded === stop.bags.length ? 'Get in' : 'Pick up bag';
+  if (!stop.walker) return stop.loadedBags.length === stop.bags.length ? 'Pick up passengers' : 'Get out';
+  if (stop.carriedBag !== null) return 'Load bag';
+  return stop.loadedBags.length === stop.bags.length ? 'Get in' : 'Pick up bag';
 }
 
-export function canHandleLuggage(stop: LoadingStop, van: Point, easier: boolean) {
-  return stop.boardingTick === undefined &&
-    (!stop.walker || distance(stop.walker, luggageTarget(stop, van).point) <= (easier ? 2.35 : 1.45));
+export function luggageGuidance(stop: LoadingStop, target: LuggageTarget, easier: boolean) {
+  const { walker } = stop;
+  if (!walker) return;
+  const metres = distance(walker, target.point);
+  if (metres <= (easier ? EASY_REACH : REACH)) return;
+  const angle = headingTo(walker, target.point) - walker.yaw;
+  const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
+  const direction = Math.abs(turn) < 0.44 ? 'walk forward' : turn > 0 ? 'turn right' : 'turn left';
+  const place = target.bagIndex !== undefined ? 'a bag' : stop.carriedBag !== null ? 'the luggage door' : 'the driver’s door';
+  return `Walk closer to ${place}: ${direction}, ${Math.ceil(metres)} m`;
 }
 
 export function walk(walker: Walker, van: Point, turn: number, stride: number) {

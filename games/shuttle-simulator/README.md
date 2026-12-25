@@ -28,7 +28,9 @@ The Open Game Maker editor exposes global sliders for van handling, traffic, tri
 
 At every pick-up, stop in the bay and press **Get out**. Walk forward and back with Up/Down, W/S, or the joystick. Turn with Left/Right, A/D, or by moving the joystick sideways. Use E, the west face button on a controller (X or □), or tap the button for the current action.
 
-Follow the diamond and the HUD prompt. Press **Pick up bag** near the case and **Load bag** at the rear door. When all bags are loaded, follow the marker to the door and press **Get in**. Then press **Pick up passengers**. The group walks to the side door and gets in. The van stays parked until everyone is aboard, and the clock keeps running. **Easy luggage reach** in Help lets you act from farther away, and you can face any direction.
+Pick up bags in any order. The diamond follows the nearest waiting bag. **Pick up bag** takes that bag when it’s within reach, and **Load bag** puts it in the rear luggage door. On a phone, tap the action button with a second finger while holding the joystick. If you’re too far away, the HUD shows which way to go and how far.
+
+When all bags are loaded, follow the marker to the driver’s door and press **Get in**. Then press **Pick up passengers**. The van stays parked until everyone is aboard, and the clock keeps running. You can face any direction for luggage and door actions. The proposed reach is 2.5 metres, or 3.75 metres with **Easy luggage reach** in Help.
 
 The proposed defaults are two to four seeded bags per group and a 50% chance of a tip after loading the last bag. A group that tips pays $1–$5 in whole dollars, added to cash once. Day and week summaries include tips.
 

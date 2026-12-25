@@ -22,7 +22,7 @@ async function start() {
   for (const type of ['touchstart', 'touchmove'] as const) {
     document.addEventListener(type, (event) => {
       // Touch events retain their starting target when the finger leaves the control.
-      if (event.target instanceof Element && event.target.closest('#game, #preview-controls')) {
+      if (event.target instanceof Element && event.target.closest('#game, #preview-controls, #luggage-action')) {
         event.preventDefault();
       }
     }, { capture: true, passive: false });
@@ -105,12 +105,13 @@ async function start() {
       runtime.onStep((_dt, frames) => {
         const { run } = game.state();
         const { phase, trips, lastCharge, loading } = run;
-        const { boardingTick, carrying, loaded, walker } = loading ?? {};
+        const { boardingTick, carriedBag, walker } = loading ?? {};
+        const loadedCount = loading?.loadedBags.length;
         const easierLuggage = game.state().easierLuggage;
         game.step(frames.find(({ playerIndex }) => playerIndex === runtime.localPlayerIndex));
         const next = game.state().run;
-        const luggageChanged = next.loading !== loading || carrying !== next.loading?.carrying
-          || loaded !== next.loading?.loaded || walker !== next.loading?.walker || boardingTick !== next.loading?.boardingTick;
+        const luggageChanged = next.loading !== loading || carriedBag !== next.loading?.carriedBag
+          || loadedCount !== next.loading?.loadedBags.length || walker !== next.loading?.walker || boardingTick !== next.loading?.boardingTick;
         const shiftEnded = phase !== 'complete' && next.phase === 'complete';
         if (next !== run || next.trips !== trips || next.lastCharge !== lastCharge || shiftEnded
           || luggageChanged || easierLuggage !== game.state().easierLuggage) {
