@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { AIRPORT, EAST, HOTEL, LANE, NORTH, PICKUP, SOUTH, START, carRadius, clamp, distance, hitsCity, inZone, lanePose, vanRadius, type Point } from '../src/city.js';
 import { createGame } from '../src/game.js';
-import { acceptRequest, advanceDay, balance, createRun, routeHint, runEnded, stepRun, trafficPoses, weeklyPassengers, weekOutcome, type DriveInput, type RunState } from '../src/sim.js';
+import { acceptRequest, advanceDay, balance, createRun, routeHint, runEnded, shiftTime, stepRun, trafficPoses, weeklyPassengers, weekOutcome, type DriveInput, type RunState } from '../src/sim.js';
 import { AIRPORT_QUOTA, DEFAULT_DESIGN, levelDesignSchema, WEEK_BONUS, WEEK_DAYS } from '../src/tuning.js';
 
 const tuning = DEFAULT_DESIGN.globals;
@@ -89,6 +89,25 @@ function scriptedRun(seed: number) {
 }
 
 describe('fixed-step shuttle run', () => {
+  it('shows 9 AM to 5 PM in quarter-hour steps at the default and a custom pace', () => {
+    for (const seconds of [tuning['day.seconds'], 91]) {
+      const run = createRun(1, { ...tuning, 'day.seconds': seconds });
+      expect(run.durationTicks * FIXED_DT).toBe(seconds);
+      for (const [quarter, label] of [
+        [0, '9:00 AM'], [1, '9:15 AM'], [7, '10:45 AM'], [12, '12:00 PM'], [31, '4:45 PM'], [32, '5:00 PM'],
+      ] as const) {
+        run.elapsedTicks = Math.ceil(quarter * run.durationTicks / 32);
+        expect(shiftTime(run)).toBe(label);
+        if (quarter > 0) {
+          run.elapsedTicks--;
+          expect(shiftTime(run)).not.toBe(label);
+          run.elapsedTicks++;
+        }
+      }
+    }
+    expect(tuning['day.seconds']).toBe(480);
+  });
+
   it('lets a scripted driver pick up, navigate moving traffic and finish in the target time', () => {
     const run = scriptedRun(1);
     expect(run, JSON.stringify({ van: run.van, crashes: run.crashes })).toMatchObject({
@@ -370,6 +389,11 @@ describe('SDK game module', () => {
 });
 
 describe('ride requests', () => {
+  it('caps new airport groups when an older editor design is loaded', () => {
+    const design = levelDesignSchema.parse({ globals: { 'day.airportgroup': 24 } });
+    expect(createRun(1, design.globals).requests[0]?.passengers).toBe(12);
+  });
+
   it('generates a seeded mix and snapshots day settings when the day begins', () => {
     const knobs = { ...emptyRoad, 'day.requests': 6, 'day.seconds': 90, 'day.hotelpay': 20 };
     const run = createRun(12, knobs);
@@ -377,7 +401,8 @@ describe('ride requests', () => {
     expect(run.requests).not.toEqual(createRun(12, knobs, 2).requests);
     expect(run.durationTicks).toBe(5400);
     expect(run.requests).toHaveLength(6);
-    expect(run.requests.some(({ destination }) => destination === 'airport')).toBe(true);
+    expect(run.requests.filter(({ destination }) => destination === 'airport')).toHaveLength(4);
+    expect(run.requests.filter(({ destination, passengers }) => destination === 'airport' && passengers === 12)).toHaveLength(4);
     expect(run.requests.some(({ destination }) => destination === 'hotel')).toBe(true);
     for (const request of run.requests) {
       expect(request.pay).toBe(request.destination === 'hotel' ? request.passengers * 20 : 0);
@@ -420,11 +445,29 @@ describe('ride requests', () => {
     expect(run).toMatchObject({
       phase: 'complete', elapsedTicks: run.durationTicks, active: null, trips: 0, airportPeople: 0, hotelMoney: 0,
     });
+    expect(shiftTime(run)).toBe('5:00 PM');
+  });
+
+  it('allows driving after the last drop-off until 5 PM', () => {
+    const run = airportRun(1);
+    run.requests = [];
+    Object.assign(run.van, PICKUP);
+    hold(run, coast, 1);
+    Object.assign(run.van, AIRPORT);
+    hold(run, coast, 1);
+    expect(run).toMatchObject({ phase: 'freeDrive', trips: 1, airportPeople: 12 });
+    hold(run, gas, 10);
+    expect(run.van.speed).toBeGreaterThan(0);
+    expect(run.elapsedTicks).toBe(12);
+    run.elapsedTicks = run.durationTicks - 1;
+    hold(run, coast, 1);
+    expect(run.phase).toBe('complete');
+    expect(shiftTime(run)).toBe('5:00 PM');
   });
 });
 
-function scriptedWeek(preferHotel: (run: RunState) => boolean) {
-  let run = createRun(1);
+function scriptedWeek(preferHotel: (run: RunState) => boolean, seed = 1) {
+  let run = createRun(seed);
   let hotels = 0;
   let hotelPay = 0;
   while (true) {
@@ -435,6 +478,7 @@ function scriptedWeek(preferHotel: (run: RunState) => boolean) {
       driveRide(run, ride.slot);
       if (run.trips > previousTrips && ride.destination === 'hotel') hotels++;
     }
+    if (run.phase === 'freeDrive') hold(run, coast, run.durationTicks - run.elapsedTicks, tuning);
     hotelPay += run.hotelMoney;
     if (run.day === WEEK_DAYS) return { run, hotels, hotelPay };
     run = advanceDay(run, tuning);
@@ -442,10 +486,14 @@ function scriptedWeek(preferHotel: (run: RunState) => boolean) {
 }
 
 describe('work week', () => {
+  it.each([2, 3, 4, 5])('delivers 240 airport passengers on seed %i', (seed) => {
+    expect(weeklyPassengers(scriptedWeek(() => false, seed).run)).toBe(240);
+  });
+
   it('reaches the quota with margin on default roads and pays once at the end of day five', () => {
     const { run, hotels, hotelPay } = scriptedWeek(() => false);
     expect(weeklyPassengers(run)).toBe(AIRPORT_QUOTA * 1.2);
-    expect(hotels).toBe(2);
+    expect(hotels).toBe(3);
     expect(weekOutcome(run)).toBe('met');
     expect(balance(run)).toBe(hotelPay + WEEK_BONUS - tuning['week.livingbill']);
     const next = advanceDay(run, tuning);
@@ -455,14 +503,14 @@ describe('work week', () => {
     expect(advanceDay(next, tuning)).toBe(next);
   });
 
-  it('can take three hotel rides with a single airport substitution and misses if it favours hotels', () => {
+  it('can trade one airport ride for a hotel ride and misses if it favours hotels', () => {
     const mixed = scriptedWeek((run) => run.day === 1 && run.trips === 0);
-    expect(mixed.hotels).toBe(3);
-    expect(weeklyPassengers(mixed.run)).toBe(216);
+    expect(mixed.hotels).toBe(4);
+    expect(weeklyPassengers(mixed.run)).toBe(228);
     expect(weekOutcome(mixed.run)).toBe('met');
     const hotelFirst = scriptedWeek(() => true);
     expect(hotelFirst.hotels).toBeGreaterThan(mixed.hotels);
-    expect(weeklyPassengers(hotelFirst.run)).toBeLessThan(AIRPORT_QUOTA);
+    expect(weeklyPassengers(hotelFirst.run)).toBe(192);
     expect(weekOutcome(hotelFirst.run)).toBe('missed');
     expect(hotelFirst.run.settlement).toEqual({
       bill: 450, owed: Math.max(0, 450 - hotelFirst.hotelPay), cashLeft: Math.max(0, hotelFirst.hotelPay - 450),
@@ -526,10 +574,14 @@ describe('work week', () => {
     const save = instance.serialize();
     Object.assign(save.data.run, {
       day: 3, priorAirportPeople: 96, openingMoney: 45, airportPeople: 24, hotelMoney: 15,
+      elapsedTicks: 9_000, durationTicks: 18_000,
     });
+    save.data.run.requests[0]!.passengers = 24;
     instance.restore(save);
     expect(weeklyPassengers(game.state().run)).toBe(120);
     expect(balance(game.state().run)).toBe(60);
+    expect(shiftTime(game.state().run)).toBe('1:00 PM');
+    expect(game.state().run.requests[0]?.passengers).toBe(24);
     step({ restart: true });
     expect(game.state().run).toEqual(createRun(1, tuning, 3, { priorAirportPeople: 96, openingMoney: 45 }));
     step({ confirmRestart: true });

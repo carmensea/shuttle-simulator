@@ -7,6 +7,9 @@ import {
 import { AIRPORT_QUOTA, DEFAULT_DESIGN, WEEK_BONUS, WEEK_DAYS, type Tuning } from './tuning.js';
 
 const STOP_SPEED = 0.45;
+const SHIFT_START_HOUR = 9;
+const SHIFT_HOURS = 8;
+const QUARTERS_PER_HOUR = 4;
 export const MAX_CARS = 14;
 
 export interface DriveInput {
@@ -52,7 +55,7 @@ export interface RunState {
   openingMoney: number;
   carriedShortfall: number;
   settlement: WeekSettlement | null;
-  phase: 'requests' | 'pickup' | 'dropoff' | 'complete';
+  phase: 'requests' | 'pickup' | 'dropoff' | 'freeDrive' | 'complete';
   durationTicks: number;
   requests: RideRequest[];
   active: RideRequest | null;
@@ -66,6 +69,20 @@ export interface RunState {
   crashContact: boolean;
   van: Van;
   traffic: TrafficCar[];
+}
+
+export function shiftTime({ elapsedTicks, durationTicks }: RunState) {
+  const quarters = SHIFT_START_HOUR * QUARTERS_PER_HOUR + Math.min(
+    SHIFT_HOURS * QUARTERS_PER_HOUR,
+    Math.floor(elapsedTicks * SHIFT_HOURS * QUARTERS_PER_HOUR / durationTicks),
+  );
+  const hour = Math.floor(quarters / QUARTERS_PER_HOUR);
+  const minutes = (quarters % QUARTERS_PER_HOUR) * 15;
+  return `${hour % 12 || 12}:${String(minutes).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+export function isDriving(run: RunState) {
+  return run.phase !== 'requests' && run.phase !== 'complete';
 }
 
 export function createRun(
@@ -247,12 +264,12 @@ export const destinationName = (destination: RideRequest['destination']) =>
   destination === 'airport' ? 'Airport' : 'Hotel';
 
 export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): void {
-  if (state.phase === 'requests' || state.phase === 'complete' || !state.active) return;
+  if (!isDriving(state)) return;
   state.elapsedTicks++;
   if (state.elapsedTicks >= state.durationTicks) {
     state.active = null;
     state.phase = 'complete';
-    state.result = 'Time is up.';
+    state.result = 'The shift ended at 5:00 PM.';
     settleWeek(state, tuning);
     return;
   }
@@ -260,6 +277,7 @@ export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): voi
   drive(state, input, tuning);
 
   const { van, active } = state;
+  if (!active) return;
   const zone = state.phase === 'pickup' ? PICKUP : destinations[active.destination];
   if (Math.abs(van.speed) > STOP_SPEED || !inZone(van, zone)) return;
   van.speed = 0;
@@ -274,8 +292,7 @@ export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): voi
   state.result = active.destination === 'airport'
     ? `${active.passengers} taken to the airport.` : `Hotel drop-off earned $${active.pay}.`;
   state.active = null;
-  state.phase = state.requests.length ? 'requests' : 'complete';
-  settleWeek(state, tuning);
+  state.phase = state.requests.length ? 'requests' : 'freeDrive';
 }
 
 // The city has four roads. Guide clockwise around the loop to the destination's road.

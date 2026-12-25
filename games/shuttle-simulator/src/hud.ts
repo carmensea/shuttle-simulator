@@ -2,16 +2,11 @@ import { FIXED_DT } from '@gm/sdk/core';
 import { createMenu } from '@gm/sdk/menu';
 
 import { rideActions } from './manifest.js';
-import { balance, destinationName, routeHint, runEnded, weeklyPassengers, weekOutcome, type RunState } from './sim.js';
+import { balance, destinationName, isDriving, routeHint, runEnded, shiftTime, weeklyPassengers, weekOutcome, type RunState } from './sim.js';
 import { AIRPORT_QUOTA, WEEK_BONUS } from './tuning.js';
 
 type Marker = { x: number; y: number } | null;
 export type Command = 'pause' | 'restart' | 'nextDay' | 'restartRun' | 'confirmRestart' | 'cancelRestart' | typeof rideActions[number];
-
-function clockText(ticks: number) {
-  const seconds = Math.ceil(ticks / Math.round(1 / FIXED_DT));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-}
 
 function summary(run: RunState) {
   return `Airport passengers ${run.airportPeople} · Hotel pay $${run.hotelMoney} · Trips ${run.trips} · Crashes ${run.crashes}`;
@@ -96,7 +91,7 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
       ? `Meet the quota in five days to earn $${WEEK_BONUS}. Missing it ends the run. Pay the living bill at week’s end. Clear any unpaid balance with next week’s bill to keep playing.`
       : '');
     rules.hidden = !showRules;
-    const remaining = clockText(run.durationTicks - run.elapsedTicks);
+    const clock = shiftTime(run);
 
     const outcome = weekOutcome(run);
     if (confirmingRestart) {
@@ -106,7 +101,7 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
       add('Confirm restart run', 'confirmRestart');
     } else if (paused) {
       set(title, 'Paused');
-      set(detail, `Day clock ${remaining}. Time is stopped.`);
+      set(detail, `${clock}. Time is stopped.`);
       add('Resume', 'pause');
       add('Restart day', 'restart');
       add('Restart run…', 'restartRun');
@@ -130,7 +125,7 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
       const instructions = run.trips
         ? `${run.result} Choose your next ride.`
         : 'Stop in the marked pick-up bay, then drive to the destination.';
-      set(detail, `Day clock ${remaining}. ${instructions}`);
+      set(detail, `${clock} · ${instructions}`);
       for (const ride of run.requests) {
         const people = `${ride.passengers} ${ride.passengers === 1 ? 'passenger' : 'passengers'}`;
         const reward = ride.destination === 'hotel' ? ` · $${ride.pay}` : '';
@@ -164,10 +159,10 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
     update(run: RunState, paused: boolean, confirmingRestart: boolean, labels: Record<'pickup' | 'airport' | 'hotel', Marker>) {
       const stage = run.phase === 'dropoff' && run.active
         ? `${run.active.passengers} aboard · Drive to ${destinationName(run.active.destination)}`
-        : 'Stop at pick-up';
+        : run.phase === 'freeDrive' ? 'All rides complete' : 'Stop at pick-up';
       set(goal, `Day ${run.day} · ${stage}`);
-      set(hint, routeHint(run));
-      set(time, clockText(run.durationTicks - run.elapsedTicks));
+      set(hint, run.phase === 'freeDrive' ? 'Drive until the shift ends at 5:00 PM.' : routeHint(run));
+      set(time, shiftTime(run));
       set(crashes, String(run.crashes));
       const direction = run.van.speed < -0.05 ? 'Reverse · ' : '';
       set(speed, direction + Math.round(Math.abs(run.van.speed) * 3.6) + ' km/h');
@@ -178,7 +173,7 @@ export function createHud(command: (action: Command) => void, setMenuOpen: (open
       set(cash, money);
       const status = `Week ${run.week} · Airport passengers this week: ${passengers} of ${AIRPORT_QUOTA} · ${money}`;
       set(menuProgress, status);
-      const driving = run.phase === 'pickup' || run.phase === 'dropoff';
+      const driving = isDriving(run);
       const menuOpen = confirmingRestart || paused || !driving;
       pause.disabled = menuOpen;
       restart.disabled = menuOpen;

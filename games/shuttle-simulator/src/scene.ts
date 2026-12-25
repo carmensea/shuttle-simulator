@@ -12,7 +12,7 @@ import { createArtScope, fitBuilding, type LoadModel } from './scene-art.js';
 import { MAX_CARS, trafficPoses, type RunState } from './sim.js';
 import type { Tuning } from './tuning.js';
 
-// Vehicle coordinates in metres. The model faces +Z, so its left is +X.
+// Vehicle coordinates in metres. The shuttle faces +Z, so its left is +X.
 const SHUTTLE = { length: 4.15, width: 1.65, height: 2.05 };
 const DRIVER_EYE = { x: SHUTTLE.width * 0.25, y: 1.63, z: 0.55 };
 const VIEW_PITCH = 6 * Math.PI / 180;
@@ -112,34 +112,35 @@ export function createScene() {
   camera.rotation.set(-VIEW_PITCH, Math.PI, 0, 'YXZ');
   van.add(camera);
 
-  const fallbackTrim = new Group();
-  van.add(fallbackTrim);
+  const cockpit = new Group();
+  cockpit.name = 'driver-cockpit';
+  van.add(cockpit);
   const windscreenZ = SHUTTLE.length / 2 - 0.25;
-  const cockpitTrim = 0x303940;
+  const cockpitTrim = 0x303030;
   const dashHeight = 1.12;
   const headerHeight = 0.13;
-  box(fallbackTrim, 0, dashHeight - 0.11, windscreenZ - 0.17, SHUTTLE.width, 0.22, 0.52, cockpitTrim);
-  box(fallbackTrim, 0, SHUTTLE.height - headerHeight / 2, windscreenZ, SHUTTLE.width, headerHeight, 0.13, cockpitTrim);
+  box(cockpit, 0, dashHeight - 0.11, windscreenZ - 0.17, SHUTTLE.width, 0.22, 0.52, cockpitTrim);
+  box(cockpit, 0, SHUTTLE.height - headerHeight / 2, windscreenZ, SHUTTLE.width, headerHeight, 0.13, cockpitTrim);
   for (const side of [-1, 1]) {
     const pillarHeight = SHUTTLE.height - headerHeight - dashHeight;
-    box(fallbackTrim, side * (SHUTTLE.width / 2 - 0.04), dashHeight + pillarHeight / 2, windscreenZ,
+    box(cockpit, side * (SHUTTLE.width / 2 - 0.04), dashHeight + pillarHeight / 2, windscreenZ,
       0.08, pillarHeight, 0.13, cockpitTrim);
   }
 
   const wheel = new Group();
   wheel.position.set(DRIVER_EYE.x, 1.17, windscreenZ - 0.49);
-  van.add(wheel);
+  cockpit.add(wheel);
   const rimRadius = 0.18;
   const rimSegments = 8;
   for (let i = 0; i < rimSegments; i++) {
     const angle = (i + 0.5) * 2 * Math.PI / rimSegments;
     const segment = box(wheel, Math.cos(angle) * rimRadius, Math.sin(angle) * rimRadius, 0,
-      0.042, 2 * rimRadius * Math.tan(Math.PI / rimSegments), 0.046, 0x20282e);
+      0.042, 2 * rimRadius * Math.tan(Math.PI / rimSegments), 0.046, 0x242424);
     segment.rotation.z = angle;
   }
-  box(wheel, 0, 0, 0, 0.36, 0.045, 0.036, 0x20282e);
-  box(wheel, 0, -0.08, 0, 0.05, 0.19, 0.036, 0x20282e);
-  box(wheel, 0, 0, -0.024, 0.11, 0.085, 0.05, 0x4b565c);
+  box(wheel, 0, 0, 0, 0.36, 0.045, 0.036, 0x242424);
+  box(wheel, 0, -0.08, 0, 0.05, 0.19, 0.036, 0x242424);
+  box(wheel, 0, 0, -0.024, 0.11, 0.085, 0.05, 0x505050);
 
   function trafficVehicle(color: number) {
     const group = new Group();
@@ -171,18 +172,12 @@ export function createScene() {
     reduceMotion = prefersReducedMotion;
     artLoading ??= Promise.all([
       art.use(load, 'shuttle-kit/minibus-blue.glb', ({ scene: model }) => {
-        const seat = model.getObjectByName('seat-driver');
-        if (!seat) return false;
-        // The marker is on the cushion. Set the eye above it and slightly behind it.
-        seat.getWorldPosition(camera.position).add(new Vector3(0, 0.685, -0.1));
-        const glass = model.getObjectByName('windscreen');
-        if (glass) glass.visible = false;
-        van.add(model);
-        fallbackTrim.visible = false;
-        // The model has a windscreen surround and seats, but no dashboard or wheel.
-        box(van, 0, 0.965, 1.55, 1.12, 0.11, 0.30, cockpitTrim);
-        wheel.position.set(camera.position.x, 1.04, 1.51);
         frontSeat = model.getObjectByName('seat-1');
+        if (!frontSeat) return false;
+        // Share the slim cockpit with asset-free play. Keep the rider at the model's seat marker.
+        model.visible = false;
+        van.add(model);
+        van.attach(frontSeat);
         attachFrontRider();
         return true;
       }),

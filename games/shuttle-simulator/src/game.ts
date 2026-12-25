@@ -1,7 +1,7 @@
 import type { ActionFrame, GameModule } from '@ogm/contracts';
 
 import { manifest, rideActions } from './manifest.js';
-import { acceptRequest, advanceDay, createRun, restartDay, settleWeek, stepRun, weekOutcome, type RunState } from './sim.js';
+import { acceptRequest, advanceDay, createRun, isDriving, restartDay, settleWeek, stepRun, weekOutcome, type RunState } from './sim.js';
 import { controls, DEFAULT_DESIGN, levelDesignSchema, type LevelDesign } from './tuning.js';
 
 interface GameSave {
@@ -84,7 +84,7 @@ export function createGame() {
         state.paused = false;
         return;
       }
-      if (pausePressed && (state.run.phase === 'pickup' || state.run.phase === 'dropoff')) {
+      if (pausePressed && isDriving(state.run)) {
         state.paused = !state.paused;
         return;
       }

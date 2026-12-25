@@ -54,14 +54,14 @@ test('boots and renders, drives from the keyboard, and can pause and restart', a
   await page.keyboard.up('Space');
   await advance(page, 1_000);
   await expect(menuStatus(page)).toContainText('Paused.');
-  await expect(page.locator('#time')).toHaveText('5:00');
+  await expect(page.locator('#time')).toHaveText('9:00 AM');
 
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Restart day' })).toBeFocused();
   await page.keyboard.press('Space');
   await advance(page, 50);
   await expect(requests(page)).toBeVisible();
-  await expect(page.locator('#time')).toHaveText('5:00');
+  await expect(page.locator('#time')).toHaveText('9:00 AM');
   await expect(page.locator('#crashes')).toHaveText('0');
 
   const rendered = await page.evaluate(() => {
@@ -408,24 +408,33 @@ test('selects a hotel with the keyboard, freezes the paused clock, and announces
   await expect(canvas).toBeFocused();
   const run = (await snapshot(page)).state.run;
   expect(run.active.destination).toBe('hotel');
-  await expect(page.locator('#time')).toHaveText('4:59');
+  const clock = page.locator('#time');
+  await expect(clock).toHaveText('9:00 AM');
+  await expect(clock).toHaveAttribute('aria-live', 'off');
+  const announcement = await page.locator('#announcement').textContent();
+  await advance(page, 14_100);
+  await expect(clock).toHaveText('9:15 AM');
+  await expect(page.locator('#announcement')).toHaveText(announcement!);
+  const beforePause = (await snapshot(page)).state.run;
   await page.keyboard.press('KeyP');
-  await advance(page, 2_000);
+  await advance(page, 16_000);
+  await expect(clock).toHaveText('9:15 AM');
   await expect(menu(page).getByRole('button', { name: 'Resume' })).toBeFocused();
   await page.keyboard.down('ShiftLeft');
   await page.keyboard.press('KeyW');
   await advance(page, 1_000);
-  expect((await snapshot(page)).state.run.van).toEqual(run.van);
-  expect((await snapshot(page)).state.run.elapsedTicks).toBe(run.elapsedTicks);
+  expect((await snapshot(page)).state.run.van).toEqual(beforePause.van);
+  expect((await snapshot(page)).state.run.elapsedTicks).toBe(beforePause.elapsedTicks);
   await page.keyboard.press('Escape');
   await advance(page, 34);
   await expect(canvas).toBeFocused();
   await page.keyboard.down('ShiftLeft'); // A repeat from the key held in the menu.
   await advance(page, 1_000);
-  expect((await snapshot(page)).state.run.van).toEqual(run.van);
+  expect((await snapshot(page)).state.run.van).toEqual(beforePause.van);
   await page.keyboard.up('ShiftLeft');
-  await advance(page, 300_000);
-  await expect(menuStatus(page)).toContainText('Day 1 complete. Time is up.');
+  await advance(page, 480_000);
+  await expect(clock).toHaveText('5:00 PM');
+  await expect(menuStatus(page)).toContainText('Day 1 complete. The shift ended at 5:00 PM.');
   await expect(menuStatus(page)).toContainText('Airport passengers 0');
   await expect(menuStatus(page)).toContainText('Hotel pay $0');
   await expect(menuStatus(page)).toContainText('Trips 0');

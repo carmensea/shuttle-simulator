@@ -12,12 +12,12 @@ const sliders = {
   'van.highspeedsteering': ['Steering at top speed', 0.52, 0.25, 0.85, 0.01],
   'van.crashspeed': ['Speed retained in traffic crashes', 0.25, 0, 0.5, 0.05],
   'traffic.count': ['Traffic cars', 10, 0, 14, 1],
-  'traffic.speed': ['Traffic speed (m/s)', 8, 3, 15, 0.5],
+  'traffic.speed': ['Traffic speed (m/s)', 9.5, 3, 15, 0.5],
   'traffic.variation': ['Traffic speed variation', 0.25, 0, 0.45, 0.05],
-  'day.seconds': ['Day length (seconds)', 300, 60, 600, 1],
+  'day.seconds': ['Shift duration (real seconds)', 480, 60, 600, 1],
   'day.requests': ['Ride requests per day', 5, 2, 6, 1],
-  'day.airportrequests': ['Airport requests per day', 2, 1, 5, 1],
-  'day.airportgroup': ['Passengers per airport request', 24, 1, 30, 1],
+  'day.airportrequests': ['Airport requests per day', 4, 1, 5, 1],
+  'day.airportgroup': ['Passengers per airport request', 12, 1, 12, 1],
   'day.hotelgroupmax': ['Maximum passengers per hotel request', 3, 1, 10, 1],
   'week.livingbill': ['Weekly living bill ($)', 450, 0, 1000, 1],
   'day.hotelpay': ['Hotel pay per passenger ($)', 15, 5, 50, 1],
@@ -40,10 +40,15 @@ export const controls: ControlDecl[] = Object.entries(sliders).map(([id, [label,
 }));
 
 const defaults = Object.fromEntries(Object.entries(sliders).map(([id, [, value]]) => [id, value])) as Tuning;
-const shape = Object.fromEntries(Object.entries(sliders).map(([id, [, value, min, max]]) => {
+const shape = Object.fromEntries(Object.entries(sliders).map(([id, [, value, min, max]]): [string, z.ZodType<number>] => {
   const range = z.number().min(min).max(max);
-  return [id, (id === 'traffic.count' || id.startsWith('day.') || id.startsWith('week.') ? range.int() : range).default(value)];
-})) as Record<keyof Tuning, z.ZodDefault<z.ZodNumber>>;
+  const setting = (id === 'traffic.count' || id.startsWith('day.') || id.startsWith('week.') ? range.int() : range).default(value);
+  // Older editor designs allowed airport groups of up to 30.
+  return [id, id === 'day.airportgroup' ? z.preprocess(
+    (input) => typeof input === 'number' && Number.isInteger(input) && input > max && input <= 30 ? max : input,
+    setting,
+  ) : setting];
+})) as Record<keyof Tuning, z.ZodType<number>>;
 
 export const levelDesignSchema = z.object({
   schemaVersion: z.literal(1).default(1),

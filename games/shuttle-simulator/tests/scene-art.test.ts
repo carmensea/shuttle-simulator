@@ -36,6 +36,30 @@ describe('optional art lifetime', () => {
       const before = view.camera.position.clone();
       await view.loadArt(async () => { throw new Error('missing model'); });
       expect(view.camera.position).toEqual(before);
+      expect(view.camera.parent?.getObjectByName('driver-cockpit')?.visible).toBe(true);
+    } finally {
+      view.dispose();
+    }
+  });
+
+  it('keeps the same visible cockpit when the minibus with its body mesh loads', async () => {
+    const view = createScene();
+    const { model } = mockModel();
+    const seat = new Group();
+    seat.name = 'seat-1';
+    model.scene.add(seat);
+    try {
+      const before = view.camera.position.clone();
+      const cockpit = view.camera.parent?.getObjectByName('driver-cockpit');
+      const [installed] = await view.loadArt(async (path) => {
+        if (path === minibusPath) return model;
+        throw new Error('missing model');
+      });
+      expect(installed).toBe(true);
+      expect(model.scene.visible).toBe(false);
+      expect(seat.parent).toBe(view.camera.parent);
+      expect(cockpit?.visible).toBe(true);
+      expect(view.camera.position).toEqual(before);
     } finally {
       view.dispose();
     }
@@ -73,13 +97,14 @@ describe.skipIf(!existsSync(new URL(minibusPath, publicArt)))('synced art', () =
         return loader.parseAsync(new Uint8Array(file).buffer, `/assets/${path.slice(0, path.lastIndexOf('/') + 1)}`);
       });
       expect(installed).toEqual(Array(11).fill(true));
-      expect(view.scene.getObjectByName('windscreen')?.visible).toBe(false);
+      expect(view.scene.getObjectByName('windscreen')?.parent?.visible).toBe(false);
+      expect(view.scene.getObjectByName('body')?.parent?.visible).toBe(false);
       expect(view.scene.getObjectByName('seat-driver')).toBeDefined();
       const rider = view.scene.getObjectByName('front-rider')!;
       expect(rider.parent?.name).toBe('seat-1');
       const riderBody = rider.getObjectByName('body-mesh') as Mesh;
       riderBody.geometry.addEventListener('dispose', riderGeometryDisposed);
-      expect(view.camera.position.toArray()).toEqual([expect.closeTo(.29), expect.closeTo(1.425), expect.closeTo(.93)]);
+      expect(view.camera.position.toArray()).toEqual([expect.closeTo(.4125), expect.closeTo(1.63), expect.closeTo(.55)]);
 
       const houses = view.scene.children.filter((node) => node.getObjectByName('building-type-a'));
       expect(houses).toHaveLength(21);

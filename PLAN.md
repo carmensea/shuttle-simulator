@@ -56,11 +56,11 @@ The main choice: a hotel trip earns money now but uses time the quota needs. Kee
 - Gas adds acceleration and raises the speed to the van's top speed, even when held on its own. Release Gas while holding Up to ease back to cruise. Down takes priority over Up and Gas.
 - Hold Brake to slow firmly and stay stopped, whether moving forward or backward. Brake takes priority over Up, Down and Gas, and steering still works while moving. Use Space, the controller’s left trigger or east button, or the phone’s Brake button.
 
-- Drive in first person from the left-hand driver's seat, with the windscreen frame, dashboard and steering wheel in view.
+- Drive in first person from the left-hand driver's seat, with the windscreen frame, dashboard and steering wheel in view. After seeing the blue window post from the driver’s seat, the owner said “the blue bugs me”.
 
 ### Proposed
 
-- Chunky low-poly city. One look for the whole game.
+- Chunky low-poly city. One look for the whole game. Use the same slim dark cockpit with or without the optional minibus art.
 - Add a Talk control later, when passenger interactions are built.
 - Accessible from the start (WCAG 2.2 AA where it applies): anger is shown by face and icon as well as colour, text size and reduced motion are respected, timing bars have an easier setting, and no sound-only cues.
 
@@ -82,7 +82,7 @@ The source packs live in the ignored `assets-library/` directory. `node scripts/
 
 | Need | Pack | In use |
 |---|---|---|
-| Player shuttle | Shuttle Kit, derived from Kenney Car Kit (CC0) | Blue minibus, driver’s seat marker and cabin |
+| Player shuttle | Shuttle Kit, derived from Kenney Car Kit (CC0) | Front passenger seat marker, with the dark cockpit built in game geometry |
 | Traffic | Kenney Car Kit 3.1 (CC0) | Van, taxi and sedan with rolling wheels |
 | Passengers | Kenney Mini Characters 1.0 (CC0) | Two idle characters at pick-up and one front-seat rider in the wide view |
 | Buildings | Kenney City Kit Suburban 2.0 (CC0) | Two house models fitted to the existing collision boxes |
@@ -105,16 +105,17 @@ Pack licence files were checked before use. Pack files stay outside Git. Asset-f
 
 ## Step 3, piece 1 · Trips
 
-- **Owner’s:** A work day is about five minutes of play. Pick the next ride from a short list, one at a time. Only airport drop-offs count people. Hotel drop-offs pay money.
-- **Proposed:** Use 300 seconds on the fixed clock. The clock stops during menus and pause. See the proposed request mix below.
+- **Owner’s:** “i don't want the time to be 5mins. it's like in animal crossing or other games where there's a shift 9-5 but not by the minute. time just passes”. Pick the next ride from a short list, one at a time. Only airport drop-offs count people. Hotel drop-offs pay money.
+- **Proposed:** Display 9:00 AM through 5:00 PM in 15-game-minute steps, with a tunable default of one real minute per game hour. The clock stops in menus and pause. Screen readers can read the clock on demand.
 - **Proposed:** Share one pick-up bay. The van stays at the last drop-off between rides. Use the clockwise grey-box loop to reach all three bays.
-- The day ends when time runs out or the list is finished. An unfinished ride earns nothing. Review airport passengers, hotel pay, trips and crashes, then start another day.
+- The shift ends at 5:00 PM. An unfinished ride earns nothing. After the final ride, keep driving until closing time. Review airport passengers, hotel pay, trips and crashes, then start another day.
 
 ## Step 4, piece 1 · Weekly quota
 
 - **Owner’s:** Five days, 200 airport passengers, one $500 lump-sum payment at the end of a successful week, with money carried forward. Missing the quota ends the run.
-- **Proposed:** Offer five requests per day. Two airport groups carry 24 passengers each. Three hotel groups carry one to three passengers each, seeded by day. Ten airport trips yield 240 passengers, a 20% margin. Nine yield 216 and eight yield 192.
-- **Proposed balance baseline:** With default traffic and seed 1, the scripted driver took 86–136 seconds for the first airport ride and 100–147 for another after an airport drop-off. First hotel rides took 52–84 seconds. Completed hotel rides took 63–81 seconds after an airport drop-off and 100–143 after another hotel. Airport-first finished at 240 airport passengers and two hotel rides. Trading one airport trip for a hotel ride still cleared the quota with 216 and three hotel rides. Choosing hotels first missed the quota.
+- **Proposed:** Offer four airport groups of 12 and one hotel group of one to three, seeded by day. Twenty airport rides yield 240 passengers, a 20% margin. Seventeen rides yield 204 and sixteen yield 192. Default traffic speed is 9.5 m/s.
+- **Proposed balance baseline:** With default settings, the scripted airport-first driver took 240 airport passengers on each of seeds 1–5. On seed 1 it also finished three hotel rides for $75. Taking the hotel first on day one yielded 228 airport passengers and four hotel rides for $120. Taking hotels first every day yielded 192 airport passengers and five hotel rides for $150, missing the quota.
+- **Measured trip times on seed 1:** Completed rides across those three strategies took 73–114 seconds from shift start to the airport, 84–124 seconds airport to airport, 44–71 seconds from shift start to the hotel, 63–69 seconds airport to hotel, and 114–164 seconds hotel to airport. All trips include the drive to pick-up.
 
 ## Step 4, piece 2 · Weekly living bill
 
