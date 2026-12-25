@@ -5,13 +5,14 @@ import {
 } from 'three';
 
 import {
-  AIRPORT, BOUNDS, EAST, HOTEL, NORTH, PICKUP, ROAD_HALF, SOUTH, airportRoads, buildings, centreLine, clamp, pathPose, roads, roadTiles, terminal, tower, TILE_SIZE, type Box,
+  AIRPORT, BOUNDS, EAST, HOTEL, NORTH, PICKUP, ROAD_HALF, SOUTH, airportRoads, centreLine, clamp, pathPose, roads, roadTiles, terminal, tower, TILE_SIZE, type Box,
 } from './city.js';
-import { bagPosition, bagStyles, luggageTarget, SHUTTLE } from './luggage.js';
+import { bagPosition, bagStyles, boardingProgress, headingTo, luggageTarget, SHUTTLE } from './luggage.js';
+import { createIndustrialDistrict } from './industrial.js';
 import { createMirror } from './mirror.js';
 import { currentRoute, type Route } from './navigation.js';
 import { createRoadGuide } from './route-art.js';
-import { createArtScope, fitBuilding, type LoadModel } from './scene-art.js';
+import { createArtScope, type LoadModel } from './scene-art.js';
 import { lightAt, signals } from './signals.js';
 import { MAX_CARS, onBoard, trafficPoses, type RunState } from './sim.js';
 import type { Tuning } from './tuning.js';
@@ -22,7 +23,7 @@ const VIEW_PITCH = 6 * Math.PI / 180;
 
 export function createScene(prefersReducedMotion = () => false) {
   const scene = new Scene();
-  scene.background = new Fog(0xaab8bf, 55, 145).color;
+  scene.background = new Fog(0xbab4a8, 55, 145).color;
   scene.fog = new Fog(scene.background, 55, 145);
   const camera = new PerspectiveCamera(53, 1, 0.06, 155);
   const geometry = new BoxGeometry();
@@ -72,9 +73,13 @@ export function createScene(prefersReducedMotion = () => false) {
     }
   }
   // The access pavement crosses the kit sidewalk at both mouths.
-  for (const road of airportRoads) {
-    box(scene, road.x, -0.023, road.z, road.width, 0.1, road.depth, 0x30363a);
-  }
+  const airportPavementMaterial = new MeshLambertMaterial({ color: 0x343432 });
+  const airportPavement = new InstancedMesh(geometry, airportPavementMaterial, airportRoads.length);
+  const transform = new Matrix4();
+  airportRoads.forEach(({ x, z, width, depth }, index) => {
+    airportPavement.setMatrixAt(index, transform.makeScale(width, 0.1, depth).setPosition(x, -0.023, z));
+  });
+  scene.add(airportPavement);
 
   const terminalGroup = new Group();
   terminalGroup.name = 'airport-terminal';
@@ -110,9 +115,8 @@ export function createScene(prefersReducedMotion = () => false) {
     }
   }
 
-  const buildingBoxes = buildings.map((block, i) =>
-    box(scene, block.x, block.height / 2, block.z, block.width, block.height, block.depth,
-      [0x787f84, 0x888782, 0x727d82, 0x959c9d][i % 4]!));
+  const district = createIndustrialDistrict(geometry);
+  scene.add(district.group);
   for (const side of [BOUNDS.west, BOUNDS.east]) {
     box(scene, side, 0.45, (BOUNDS.north + BOUNDS.south) / 2, 0.7, 0.9, BOUNDS.south - BOUNDS.north, 0x9ba6aa);
   }
@@ -123,7 +127,6 @@ export function createScene(prefersReducedMotion = () => false) {
   const roadPaint = new MeshLambertMaterial({ color: 0xe9ddbd });
   const stripeCount = Math.round(centreLine.length / 8);
   const stripe = new InstancedMesh(geometry, roadPaint, stripeCount);
-  const transform = new Matrix4();
   for (let i = 0; i < stripeCount; i++) {
     const { x, z, yaw } = pathPose(centreLine, i * centreLine.length / stripeCount);
     stripe.setMatrixAt(i, transform.makeRotationY(-yaw)
@@ -175,15 +178,34 @@ export function createScene(prefersReducedMotion = () => false) {
   const hotelLabel = bay(HOTEL, EAST - 9.3, HOTEL.z);
 
   const passenger = new Group();
-  passenger.position.set(9.8, 0, 47.7);
-  const passengerBox = new Group();
-  box(passengerBox, 0, 0.61, 0, 0.47, 1.22, 0.4, 0x657987);
-  box(passengerBox, 0, 1.39, 0, 0.31, 0.34, 0.31, 0xd1c1a9);
-  passenger.add(passengerBox);
-  box(passengerBox, 0, 0.56, -1.2, 0.46, 1.12, 0.37, 0x786653);
-  box(passengerBox, 0, 1.27, -1.2, 0.31, 0.32, 0.31, 0xa56e52);
-  const idleMixers: AnimationMixer[] = [];
+  passenger.name = 'pickup-passengers';
   scene.add(passenger);
+  const people = Array.from({ length: 12 }, (_, index) => {
+    const root = new Group();
+    root.name = `pickup-passenger-${index + 1}`;
+    passenger.add(root);
+    const body = new Group();
+    body.visible = false;
+    root.add(body);
+    const coat = [0x756d4f, 0x835d4e, 0x6a7361, 0x82745d][index % 4]!;
+    box(body, 0, 0.87, 0, 0.44, 0.66, 0.3, coat);
+    box(body, 0, 1.34, 0, 0.3, 0.31, 0.28, [0xd1bba1, 0xa56e52, 0x795342][index % 3]!);
+    const legs = [-1, 1].map((side) => {
+      const hip = new Group();
+      hip.position.set(side * 0.115, 0.58, 0);
+      body.add(hip);
+      box(hip, 0, -0.29, 0, 0.16, 0.58, 0.17, 0x434039);
+      return hip;
+    });
+    const parts: Mesh<BoxGeometry, MeshLambertMaterial>[] = [];
+    body.traverse((part) => { if (part instanceof Mesh) parts.push(part); });
+    return { root, parts, legs, art: undefined as { mixer: AnimationMixer; idle: AnimationAction; walk: AnimationAction } | undefined };
+  });
+  const passengerMaterial = new MeshLambertMaterial();
+  const passengerInstances = new InstancedMesh(geometry, passengerMaterial, people.length * people[0]!.parts.length);
+  passengerInstances.name = 'pickup-passenger-instances';
+  passengerInstances.count = 0;
+  scene.add(passengerInstances);
 
   const van = new Group();
   scene.add(van);
@@ -226,15 +248,28 @@ export function createScene(prefersReducedMotion = () => false) {
   exterior.name = 'shuttle-exterior';
   van.add(exterior);
   const exteriorFallback = new Group();
+  let exteriorModel: Object3D | undefined;
   exterior.add(exteriorFallback);
   const paint = 0xbdb7a9;
   box(exteriorFallback, 0, 0.46, 0, SHUTTLE.width, 0.46, SHUTTLE.length, paint);
   box(exteriorFallback, 0, 1.94, 0, SHUTTLE.width, 0.2, SHUTTLE.length, paint);
   box(exteriorFallback, 0, 1.26, 1.84, SHUTTLE.width, 1.2, 0.4, 0x4d4a46);
   for (const side of [-1, 1]) {
-    box(exteriorFallback, side * 0.77, 1.25, 0.24, 0.13, 1.2, 3.62, 0x595653);
+    if (side > 0) box(exteriorFallback, 0.77, 1.25, 0.24, 0.13, 1.2, 3.62, 0x595653);
+    else {
+      box(exteriorFallback, -0.77, 1.25, 1.43, 0.13, 1.2, 1.21, 0x595653);
+      box(exteriorFallback, -0.77, 1.25, -1.09, 0.13, 1.2, 0.98, 0x595653);
+    }
     for (const z of [-1.24, 1.31]) box(exteriorFallback, side * 0.7, 0.22, z, 0.24, 0.44, 0.55, 0x292826);
   }
+  const sideDoor = new Group();
+  sideDoor.name = 'passenger-door';
+  exteriorFallback.add(sideDoor);
+  box(sideDoor, -0.77, 1.23, 0, 0.13, 1.2, 1.43, paint);
+  box(sideDoor, -0.84, 1.44, 0, 0.02, 0.48, 1.16, 0x595653);
+  box(sideDoor, -0.85, 1.08, 0.5, 0.03, 0.08, 0.21, 0x393632);
+  box(exteriorFallback, -0.72, 0.34, 0.13, 0.35, 0.2, 1.2, 0x595653);
+
   const hatch = new Group();
   hatch.name = 'fallback-luggage-door';
   hatch.position.set(0, 1.8, -SHUTTLE.length / 2);
@@ -315,6 +350,7 @@ export function createScene(prefersReducedMotion = () => false) {
         const mixer = new AnimationMixer(model);
         luggageAnimation = { mixer, open: mixer.clipAction(open), close: mixer.clipAction(close) };
         exterior.add(model);
+        exteriorModel = model;
         exteriorFallback.visible = false;
         return true;
       }),
@@ -335,27 +371,13 @@ export function createScene(prefersReducedMotion = () => false) {
       ...['character-female-b', 'character-male-c'].map((name, index) =>
         art.use(load, `kenney-mini-characters/${name}.glb`, ({ scene: model, animations }) => {
           const idle = animations.find((clip) => clip.name === 'idle');
-          if (!idle) return false;
+          const walk = animations.find((clip) => clip.name === 'walk');
+          if (!idle || !walk) return false;
           model.scale.setScalar(1.5);
-          model.position.z = index * -1.2;
-          model.rotation.y = -Math.PI / 2;
-          passenger.add(model);
+          const person = people[index]!;
+          person.root.add(model);
           const mixer = new AnimationMixer(model);
-          mixer.clipAction(idle).play();
-          idleMixers.push(mixer);
-          passengerBox.visible = false;
-          return true;
-        })),
-      ...['building-type-a', 'building-type-g'].map((name, variant) =>
-        art.use(load, `kenney-city-kit-suburban/${name}.glb`, ({ scene: model }) => {
-          for (let i = variant; i < buildings.length; i += 2) {
-            const { x, z, width, height, depth } = buildings[i]!;
-            const copy = model.clone();
-            if (!fitBuilding(copy, width, height, depth)) return false;
-            copy.position.add(new Vector3(x, 0, z));
-            scene.add(copy);
-            buildingBoxes[i]!.visible = false;
-          }
+          person.art = { mixer, idle: mixer.clipAction(idle).play(), walk: mixer.clipAction(walk).play() };
           return true;
         })),
       ...Object.entries(roadTiles).map(([name, tiles]) =>
@@ -429,14 +451,22 @@ export function createScene(prefersReducedMotion = () => false) {
     sync(state: RunState, tuning: Tuning, route: Route = currentRoute(state)) {
       const stop = state.loading;
       const walker = stop?.walker;
-      guide.sync(walker ? null : route);
-      mirror.sync(onBoard(state), !walker);
+      const boarding = stop?.boardingTick !== undefined;
+      const reduced = prefersReducedMotion();
+      guide.sync(stop ? null : route);
+      mirror.sync(onBoard(state), !walker && !boarding);
       const { x, z, yaw } = state.van;
       van.position.set(x, 0, z);
       van.rotation.y = Math.PI - yaw;
       wheel.rotation.z = state.van.steering * Math.PI / 2;
-      cockpit.visible = !walker;
-      exterior.visible = !!walker;
+      cockpit.visible = !walker && !boarding;
+      exterior.visible = !!walker || boarding;
+      exteriorFallback.visible = !exteriorModel || boarding;
+      if (exteriorModel) exteriorModel.visible = !boarding;
+      const boardingSeconds = boarding ? (state.elapsedTicks - stop.boardingTick!) * FIXED_DT : 0;
+      const doorOpen = boarding ? reduced ? 1 : clamp(boardingSeconds / 0.25, 0, 1) : 0;
+      sideDoor.position.set(-0.13 * doorOpen, 0, 0.13 - 1.36 * doorOpen);
+      if (boarding) hatch.rotation.x = 0;
       if (walker) {
         if (camera.parent !== scene) scene.add(camera);
         camera.position.set(walker.x, 1.63, walker.z);
@@ -457,6 +487,10 @@ export function createScene(prefersReducedMotion = () => false) {
           action.time = Math.min(seconds, action.getClip().duration);
           luggageAnimation.mixer.update(0);
         }
+      } else if (boarding) {
+        if (camera.parent !== scene) scene.add(camera);
+        camera.position.set(x + 7.3, 3.25, z - 4.8);
+        camera.lookAt(x + 1.65, 0.85, z + 0.9);
       } else if (camera.parent !== van) {
         van.add(camera);
         camera.position.set(DRIVER_EYE.x, DRIVER_EYE.y, DRIVER_EYE.z);
@@ -488,10 +522,52 @@ export function createScene(prefersReducedMotion = () => false) {
         lamps.forEach((lamp, index) => { lamp.material = index === active ? lampMaterials[index]! : darkLamp; });
       }
       passenger.visible = state.phase === 'pickup' || !!stop;
-      passenger.position.set(stop ? 11.8 : 9.8, 0, stop ? state.van.z + 1.85 : 47.7);
-      if (passenger.visible && idleMixers.length) {
-        const idleTime = prefersReducedMotion() ? 0 : state.elapsedTicks * FIXED_DT;
-        for (const mixer of idleMixers) mixer.setTime(idleTime);
+      passengerInstances.visible = passenger.visible;
+      if (passenger.visible) {
+        const count = state.active?.passengers ?? 0;
+        const kerb = stop ? z : PICKUP.z;
+        for (const [index, person] of people.entries()) {
+          const progress = stop ? boardingProgress(stop, state.elapsedTicks, index) : 0;
+          const { root, legs, art } = person;
+          root.visible = index < count && progress < 1;
+          if (!root.visible) continue;
+
+          const waiting = { x: 9 + (index % 3) * 0.82, z: kerb + 0.95 + Math.floor(index / 3) * 0.67 };
+          const outsideDoor = { x: x + SHUTTLE.width / 2 + 0.21, z: z - 0.1 };
+          const insideDoor = { x: x + 0.33, z: outsideDoor.z };
+          const walking = !reduced && progress > 0;
+          const entry = walking && progress > 0.77;
+          const from = entry ? outsideDoor : waiting;
+          const to = entry ? insideDoor : outsideDoor;
+          const t = walking ? entry ? (progress - 0.77) / 0.23 : progress / 0.77 : 0;
+          const gait = walking ? (progress * 5 + index * 0.4) * Math.PI * 2 : 0;
+          root.position.set(from.x + (to.x - from.x) * t,
+            entry ? 0.54 * t : walking ? Math.abs(Math.sin(gait)) * 0.055 : 0,
+            from.z + (to.z - from.z) * t);
+          root.rotation.y = Math.PI - (boarding ? headingTo(from, to) : -Math.PI / 2);
+          if (art) {
+            art.idle.setEffectiveWeight(walking ? 0 : 1);
+            art.walk.setEffectiveWeight(walking ? 1 : 0);
+            art.mixer.setTime(reduced ? 0 : state.elapsedTicks * FIXED_DT);
+          }
+          legs.forEach((leg, i) => { leg.rotation.x = walking ? Math.sin(gait) * (i === 0 ? 0.65 : -0.65) : 0; });
+        }
+        passenger.updateMatrixWorld(true);
+        let partIndex = 0;
+        for (const { root, parts, art } of people) {
+          if (!root.visible || art) continue;
+          for (const part of parts) {
+            passengerInstances.setMatrixAt(partIndex, part.matrixWorld);
+            passengerInstances.setColorAt(partIndex, part.material.color);
+            partIndex++;
+          }
+        }
+        passengerInstances.count = partIndex;
+        if (partIndex) {
+          passengerInstances.instanceMatrix.needsUpdate = true;
+          passengerInstances.instanceColor!.needsUpdate = true;
+          passengerInstances.computeBoundingSphere();
+        }
       }
       camera.getWorldPosition(eyeWorld);
       return {
@@ -506,10 +582,15 @@ export function createScene(prefersReducedMotion = () => false) {
       terminalSign.geometry.dispose();
       terminalSign.material.map?.dispose();
       terminalSign.material.dispose();
-      for (const mixer of idleMixers) {
-        mixer.stopAllAction();
-        mixer.uncacheRoot(mixer.getRoot());
+      for (const { art } of people) {
+        art?.mixer.stopAllAction();
+        if (art) art.mixer.uncacheRoot(art.mixer.getRoot());
       }
+      district.dispose();
+      airportPavement.dispose();
+      airportPavementMaterial.dispose();
+      passengerInstances.dispose();
+      passengerMaterial.dispose();
       for (const tile of roadArt.children) (tile as InstancedMesh).dispose();
       stripe.dispose();
       roadPaint.dispose();

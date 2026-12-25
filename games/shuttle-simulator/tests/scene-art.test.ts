@@ -1,12 +1,12 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { Box3, BoxGeometry, Frustum, Group, InstancedMesh, LoadingManager, Matrix4, Mesh, MeshStandardMaterial, Raycaster, Texture, Vector2, Vector3 } from 'three';
+import { BoxGeometry, Frustum, Group, InstancedMesh, LoadingManager, Matrix4, Mesh, MeshStandardMaterial, Raycaster, Texture, Vector2, Vector3 } from 'three';
 import { fileURLToPath } from 'node:url';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createScene } from '../src/scene.js';
 import { createArtScope } from '../src/scene-art.js';
-import { AIRPORT, buildings, EAST, LANE, NORTH, PICKUP, SOUTH, TILE_SIZE, roadTiles } from '../src/city.js';
+import { AIRPORT, buildings, EAST, LANE, NORTH, PICKUP, SOUTH, TILE_SIZE, hitsCity, roadTiles } from '../src/city.js';
 import { signals } from '../src/signals.js';
 import { acceptRequest, createRun, stepRun } from '../src/sim.js';
 import { DEFAULT_DESIGN } from '../src/tuning.js';
@@ -58,8 +58,10 @@ describe('optional art lifetime', () => {
   });
 });
 
-describe.skipIf(!existsSync(new URL(trafficModelPath, publicArt)))('synced art', () => {
-  it('plays the local luggage-door clips when the exterior is visible', async () => {
+const hasArt = existsSync(new URL(trafficModelPath, publicArt));
+
+describe('scene art', () => {
+  it.skipIf(!hasArt)('plays the local luggage-door clips when the exterior is visible', async () => {
     vi.stubGlobal('self', globalThis);
     vi.stubGlobal('ProgressEvent', Event);
     vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1 }));
@@ -98,7 +100,7 @@ describe.skipIf(!existsSync(new URL(trafficModelPath, publicArt)))('synced art',
     }
   });
 
-  it('fits the driver view and stays within the scene draw budget at the five target sizes', async () => {
+  it.each(hasArt ? [false, true] : [false])('fits the driver view and scene budget (optional art: %s)', async (withArt) => {
     // Load the real mesh and animation data in Node. Use a stand-in for browser image decoding.
     vi.stubGlobal('self', globalThis);
     vi.stubGlobal('ProgressEvent', Event);
@@ -110,41 +112,42 @@ describe.skipIf(!existsSync(new URL(trafficModelPath, publicArt)))('synced art',
     const loader = new GLTFLoader(manager);
     const view = createScene();
     try {
-      const installed = await view.loadArt(async (path) => {
-        const file = readAsset(path);
-        return loader.parseAsync(new Uint8Array(file).buffer, `/assets/${path.slice(0, path.lastIndexOf('/') + 1)}`);
-      });
-      expect(installed).toEqual(Array(13).fill(true));
-      const tiles = view.scene.getObjectByName('road-tiles')!;
-      expect(tiles.visible).toBe(true);
-      expect(view.scene.getObjectByName('fallback-roads')?.visible).toBe(false);
-      view.scene.updateMatrixWorld(true);
-      const seamRay = new Raycaster(undefined, new Vector3(0, -1, 0));
-      for (const { x, z, yaw } of roadTiles['grass-road-corner']) {
-        for (const [alongX, alongZ] of [[1, 0], [0, 1]] as const) {
-          const axis = new Vector3(alongX, 0, alongZ).applyAxisAngle(new Vector3(0, 1, 0), yaw);
-          const across = new Vector3(axis.z, 0, -axis.x);
-          for (const metres of [TILE_SIZE / 2 - 0.001, TILE_SIZE / 2 + 0.001]) {
-            for (const [offset, height] of [[LANE, 0], [-LANE, 0], [9, 0.02], [-13, -1 / 30]] as const) {
-              seamRay.ray.origin.set(x, 1, z).addScaledVector(axis, metres).addScaledVector(across, offset);
-              expect(seamRay.intersectObject(tiles)[0]?.point.y).toBeCloseTo(height, 4);
+      if (withArt) {
+        const installed = await view.loadArt(async (path) => {
+          const file = readAsset(path);
+          return loader.parseAsync(new Uint8Array(file).buffer, `/assets/${path.slice(0, path.lastIndexOf('/') + 1)}`);
+        });
+        expect(installed).toEqual(Array(11).fill(true));
+        const tiles = view.scene.getObjectByName('road-tiles')!;
+        expect(tiles.visible).toBe(true);
+        expect(view.scene.getObjectByName('fallback-roads')?.visible).toBe(false);
+        view.scene.updateMatrixWorld(true);
+        const seamRay = new Raycaster(undefined, new Vector3(0, -1, 0));
+        for (const { x, z, yaw } of roadTiles['grass-road-corner']) {
+          for (const [alongX, alongZ] of [[1, 0], [0, 1]] as const) {
+            const axis = new Vector3(alongX, 0, alongZ).applyAxisAngle(new Vector3(0, 1, 0), yaw);
+            const across = new Vector3(axis.z, 0, -axis.x);
+            for (const metres of [TILE_SIZE / 2 - 0.001, TILE_SIZE / 2 + 0.001]) {
+              for (const [offset, height] of [[LANE, 0], [-LANE, 0], [9, 0.02], [-13, -1 / 30]] as const) {
+                seamRay.ray.origin.set(x, 1, z).addScaledVector(axis, metres).addScaledVector(across, offset);
+                expect(seamRay.intersectObject(tiles)[0]?.point.y).toBeCloseTo(height, 4);
+              }
             }
           }
         }
       }
       expect(view.camera.position.toArray()).toEqual([expect.closeTo(.4125), expect.closeTo(1.63), expect.closeTo(.55)]);
 
-      const houses = view.scene.children.filter((node) => node.getObjectByName('building-type-a'));
-      expect(houses).toHaveLength(19);
-      expect(new Set(houses.map((house) => (house.getObjectByName('building-type-a') as Mesh).geometry)).size).toBe(1);
-      const firstHouse = new Box3().setFromObject(houses[0]!);
+      const district = view.scene.getObjectByName('industrial-district')!;
+      const solids = district.getObjectByName('industrial-boxes') as InstancedMesh;
+      const tanks = district.getObjectByName('industrial-tanks') as InstancedMesh;
+      expect(district.children).toEqual([solids, tanks]);
+      const wall = new Matrix4();
+      solids.getMatrixAt(0, wall);
       const { x, z, width, height, depth } = buildings[0]!;
-      expect(firstHouse.getSize(new Vector3()).toArray()).toEqual([
-        expect.closeTo(width), expect.closeTo(height), expect.closeTo(depth),
-      ]);
-      expect(firstHouse.getCenter(new Vector3()).toArray()).toEqual([
-        expect.closeTo(x), expect.closeTo(height / 2), expect.closeTo(z),
-      ]);
+      expect(new Vector3().setFromMatrixScale(wall).toArray()).toEqual([width, height, depth]);
+      expect(new Vector3().setFromMatrixPosition(wall).toArray()).toEqual([x, height / 2, z]);
+      expect(hitsCity({ x, z })).toBe(true);
 
       const run = createRun(1);
       acceptRequest(run, 0);
@@ -169,6 +172,8 @@ describe.skipIf(!existsSync(new URL(trafficModelPath, publicArt)))('synced art',
       }
 
       for (const [width, height] of sizes) {
+        peakCalls = 0;
+        peakTriangles = 0;
         view.resize(width, height);
         for (const [bay, x, z, yaw] of [
           ['pickup', 3.4, 90, 0],
@@ -238,9 +243,25 @@ describe.skipIf(!existsSync(new URL(trafficModelPath, publicArt)))('synced art',
             measure();
           }
         }
+        run.phase = 'pickup';
+        run.active = { slot: 0, passengers: 12, destination: 'airport', pay: 0 };
+        Object.assign(run.van, PICKUP, { speed: 0 });
+        const coast = { steer: 0, up: false, down: false, gas: false, brake: false };
+        stepRun(run, coast, tuning);
+        stepRun(run, { ...coast, action: true }, tuning);
+        run.loading!.loaded = run.loading!.bags.length;
+        run.loading!.boardingTick = run.elapsedTicks;
+        run.loading!.walker = null;
+        run.elapsedTicks += 35;
+        view.sync(run, tuning);
+        view.scene.updateMatrixWorld(true);
+        measure();
+        run.loading = null;
+
+        console.log(`${width}×${height}, ${withArt ? 'optional art' : 'geometry only'}: peak ${peakCalls} draw calls, ${peakTriangles} triangles`);
+        expect(peakCalls).toBeLessThan(125);
+        expect(peakTriangles).toBeLessThan(60_000);
       }
-      expect(peakCalls).toBeLessThan(125);
-      expect(peakTriangles).toBeLessThan(60_000);
     } finally {
       view.dispose();
       vi.unstubAllGlobals();

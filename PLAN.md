@@ -84,8 +84,8 @@ The source packs live in the ignored `assets-library/` directory. `node scripts/
 |---|---|---|
 | Player shuttle | Shuttle Kit and game geometry | Neutral minibus with animated luggage door, dark cockpit and rear-view mirror showing up to 12 seated riders |
 | Traffic | Kenney Car Kit 3.1 (CC0) | Van, taxi and sedan with rolling wheels |
-| Passengers | Kenney Mini Characters 1.0 (CC0) | Two idle characters at pick-up |
-| Buildings | Kenney City Kit Suburban 2.0 (CC0) | Two house models fitted to the existing collision boxes |
+| Passengers | Kenney Mini Characters 1.0 (CC0) and game geometry | The full waiting group, including two optional characters with idle and walk animation |
+| Airport district | Game geometry | Warehouses, loading docks, hangars, containers, tanks, chain-link fences, trucks and aircraft |
 | Bay road signs | Kenney City Kit Roads 2.1 (CC0) | Stop signs beside the existing bay markers |
 | Bay props | KayKit City Builder Bits 1.0 by Kay Lousberg (CC0) | Streetlights and benches |
 | Road surfaces | Kenney Road Block Kit 2.0 (CC0) | Grass and sidewalk straight and corner tiles, with lane dashes and stop lines in game geometry |
@@ -114,7 +114,7 @@ Pack licence files were checked before use. Pack files stay outside Git. Asset-f
 ## Step 3, piece 2 · Luggage and tips
 
 - **Owner’s:** “i want the user to get out of the car, have to pick up the bags to help people put them up.  sometimes they get tipped. 1-5$.”
-- **Proposed:** Generate two to four bags per request from the week, day and ride slot. Walk in a bounded kerb-side area and move one bag at a time to the rear door. Show progress and identify the next bag, the luggage door or the way back into the van. The shift clock runs throughout loading. The driver's seat and all bags loaded are required to leave.
+- **Proposed:** Generate two to four bags per request from the week, day and ride slot. Walk in a bounded kerb-side area and move one bag at a time to the rear door. Show progress and identify the next bag, the luggage door or the way back into the van. The shift clock runs throughout loading. The driver's seat, all bags loaded and all passengers aboard are required to leave.
 - **Proposed:** Use the same joystick, arrows or WASD to walk and turn. One Action button handles each interaction and works without aiming. **Easy luggage reach** in Help extends the range from 1.45 to 2.35 metres. The shuttle aligns with the kerb on exit.
 - **Proposed:** A seeded 50% chance of a single whole-dollar tip in the owner’s range after the last bag is loaded. Tips enter cash immediately and appear in day and week summaries. Restarting the day resets today's tips and luggage and repeats the same seeded pickup for each request.
 
@@ -122,8 +122,8 @@ Pack licence files were checked before use. Pack files stay outside Git. Asset-f
 
 - **Owner’s:** Five days, 200 airport passengers, one $500 lump-sum payment at the end of a successful week, with money carried forward. Missing the quota ends the run.
 - **Proposed:** Offer four airport groups of 12 and one hotel group of one to three, seeded by day. Twenty airport rides yield 240 passengers, a 20% margin. Seventeen rides yield 204 and sixteen yield 192. Default traffic speed is 9.5 m/s.
-- **Measured with luggage loading and the 500-second shift:** The airport-first scripted driver delivered 240 passengers on seeds 1–5 with zero red-light tickets. On seed 1 it also completed three hotel rides for $75. Taking a hotel first on day one yielded 228 airport passengers and four hotel rides for $120. Taking the hotel first every day yielded 216 airport passengers. A slower hotel-first driver missed the quota when it spent another 22 seconds at each loading stop.
-- **Measured trip times on seed 1:** The first three strategies took 74–107 seconds from shift start to the airport, 81–125 seconds airport to airport, 49–68 seconds from shift start to the hotel, 60–70 seconds airport to hotel, and 109–155 seconds hotel to airport. These times include the drive to pick-up, walking, loading, and waiting at lights.
+- **Measured with luggage loading, boarding and the 500-second shift:** The airport-first scripted driver delivered 240 passengers on seeds 1–5 with zero red-light tickets. On seed 1 it also completed three hotel rides for $75. Taking a hotel first on day one yielded 228 airport passengers and four hotel rides for $120. Taking the hotel first every day yielded 216 airport passengers. A slower hotel-first driver missed the quota when it spent another 22 seconds at each loading stop.
+- **Measured trip times on seed 1:** The first three strategies took 74–107 seconds from shift start to the airport, 93–125 seconds airport to airport, 51–68 seconds from shift start to the hotel, 61–70 seconds airport to hotel, and 107–155 seconds hotel to airport. These times include the drive to pick-up, walking, loading, boarding and waiting at lights.
 
 ## Step 4, piece 2 · Weekly living bill
 
@@ -142,7 +142,14 @@ Pack licence files were checked before use. Pack files stay outside Git. Asset-f
 - **Owner’s:** “i want to be able to see how many people are in the car. and an actual path to the airport. also as the game progresses, the user learns tricks to get to the airport quicker. routes etc”
 - **Proposed, implemented in this piece:** Show **On board N** in the HUD and seated riders in the rear-view mirror. Mark the current route with painted chevrons, a map and equivalent directions in the HUD. Put the long instructions behind **Help**, with the shift clock stopped.
 - **Proposed, for a later piece:** Use the plain-data road graph for additional routes once the lead proposes how players learn them and how progression works.
-- **Measured scene budget:** With optional art, 14 traffic slots and five viewport sizes, the Three.js frustum estimates peaked at 113 draw calls and 47,690 triangles. The mirror draws in the original scene pass.
+
+## Boarding, GPS and airport district
+
+- **Owner’s:** “add a button for picking up people. and a gps so that users can see where there going. are these the final assets? i want the user to be able to see like more industrial stuff vs houses on the side. this isn't residential. it's down near an airport”
+- **Proposed boarding:** After the driver loads the bags and gets in, **Pick up passengers** starts boarding. The same Action input handles the whole pickup. The group enters through the side door, the count rises and then the van can leave. The proposed animation gives a rider 1.4 seconds to walk and step inside, with a 0.14-second gap between starts.
+- **Proposed GPS:** Use a heading-up map centred on the van, with the route, destination, next-turn arrow and equivalent text. Show it throughout active play, including pickup and compact phone layouts. Round the proposed distance display to five metres and announce maneuver changes.
+- **Proposed scenery:** Use muted industrial geometry throughout the airport district in both preview builds. Keep optional art for the shuttle, characters, traffic, road tiles and bay props. The industrial geometry and optional art are the current preview assets.
+- **Measured scene budget:** With 14 traffic slots across five viewports, the Three.js frustum estimates reached 123 draw calls and 27,254 triangles with geometry only, and 99 draw calls and 42,476 triangles with optional art. At 320 × 568 the respective counts were 95 / 26,960 and 84 / 39,938. At 667 × 375 they were 112 / 27,122 and 91 / 41,163. The mirror draws in the original scene pass.
 
 ## Not in version 1
 

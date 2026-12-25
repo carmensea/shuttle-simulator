@@ -1,4 +1,4 @@
-import { Box3, Mesh, SkinnedMesh, Texture, Vector3, type Group, type Material } from 'three';
+import { Mesh, SkinnedMesh, Texture, type Group, type Material } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 
 export type LoadModel = (path: string) => Promise<GLTF>;
@@ -62,14 +62,4 @@ export function createArtScope() {
       sources.clear();
     },
   };
-}
-
-export function fitBuilding(model: Group, width: number, height: number, depth: number) {
-  const bounds = new Box3().setFromObject(model);
-  const size = bounds.getSize(new Vector3());
-  if (Math.min(size.x, size.y, size.z) <= 0 || !Number.isFinite(size.lengthSq())) return false;
-  model.scale.set(width / size.x, height / size.y, depth / size.z);
-  const center = bounds.getCenter(new Vector3());
-  model.position.set(-center.x * model.scale.x, -bounds.min.y * model.scale.y, -center.z * model.scale.z);
-  return true;
 }

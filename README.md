@@ -15,12 +15,15 @@ Stop at the white line on red. The signal’s top lamp and HUD text both
 identify red lights. The proposed defaults are $20 per red-light ticket and
 $20 per counted crash for repairs. Unpaid charges join the weekly bill.
 The HUD and rear-view mirror show how many people are on board. Follow the painted
-chevrons, north-up map or HUD directions to the next stop. The airport
-access road leads from the city loop to the terminal and back.
+chevrons or the heading-up GPS to the next stop. The GPS shows the destination,
+next turn and distance on desktop and phone. Drive past industrial warehouses
+and freight yards to the terminal and back.
 
-At every pick-up, stop in the bay and use **Action** to get out. Walk along the
-kerb, carry each bag to the rear luggage door, then get back in. Use E, the
-controller’s west button, or tap **Action**. **Easy luggage reach** in Help
+At every pick-up, stop in the bay and select **Get out**. Walk along the kerb
+and carry each bag to the rear luggage door. Select **Get in**, then
+**Pick up passengers**. Wait for the group to board before driving away.
+Use E, the controller’s west button, or the labelled touch button at each step.
+**Easy luggage reach** in Help
 extends the interaction range. The shift clock keeps running while you load,
 and groups sometimes tip $1–$5. Day and week summaries show tips.
 
@@ -45,7 +48,7 @@ pnpm test
 pnpm build
 ```
 
-The game starts with simple stand-ins. To add the optional CC0 art, unpack the
+The game draws the industrial district from its own geometry. To add the optional CC0 art, unpack the
 supplied packs into `assets-library/` and run `node scripts/sync-assets.mjs`
 from the repository root before starting Vite or building. The script copies
 the models, dependencies and licences into the ignored

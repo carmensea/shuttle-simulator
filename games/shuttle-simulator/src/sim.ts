@@ -4,7 +4,7 @@ import {
   AIRPORT, HOTEL, PICKUP, ROAD_HALF, START, carRadius, clamp, distance, hitsCity, inZone,
   lanePose, lanes, vanRadius, type Lane, type Point,
 } from './city.js';
-import { bagPosition, canHandleLuggage, createLoadingStop, headingTo, PARKED_X, seatPosition, walk, type LoadingStop } from './luggage.js';
+import { bagPosition, boardedCount, canHandleLuggage, createLoadingStop, headingTo, PARKED_X, seatPosition, walk, type LoadingStop } from './luggage.js';
 import { lightAt, signalPosition, signals, trafficStops } from './signals.js';
 import { AIRPORT_QUOTA, DEFAULT_DESIGN, WEEK_BONUS, WEEK_DAYS, type Tuning } from './tuning.js';
 
@@ -361,11 +361,23 @@ export function stepRun(state: RunState, input: DriveInput, tuning: Tuning): voi
 
 function handleLoading(state: RunState, stop: LoadingStop, input: DriveInput) {
   const { van } = state;
+  if (stop.boardingTick !== undefined) {
+    const passengers = state.active?.passengers ?? 0;
+    if (boardedCount(stop, state.elapsedTicks, passengers) === passengers) {
+      state.loading = null;
+      state.phase = 'dropoff';
+    }
+    return;
+  }
   if (stop.walker) {
     walk(stop.walker, van, input.steer, input.stride ?? (Number(input.up) - Number(input.down)));
   }
   if (!input.action || !canHandleLuggage(stop, van, input.easierLuggage ?? false)) return;
   if (!stop.walker) {
+    if (stop.loaded === stop.bags.length) {
+      stop.boardingTick = state.elapsedTicks;
+      return;
+    }
     // Finish parking straight at the kerb so either approach to the bay gives a safe exit.
     Object.assign(van, { x: PARKED_X, yaw: 0, steering: 0 });
     const seat = seatPosition(van);
@@ -384,11 +396,12 @@ function handleLoading(state: RunState, stop: LoadingStop, input: DriveInput) {
   } else if (stop.loaded < stop.bags.length) {
     stop.carrying = true;
   } else {
-    state.loading = null;
-    state.phase = 'dropoff';
+    stop.walker = null;
   }
 }
 
 export function onBoard(run: RunState) {
-  return run.phase === 'dropoff' ? run.active?.passengers ?? 0 : 0;
+  const passengers = run.active?.passengers ?? 0;
+  if (run.loading) return boardedCount(run.loading, run.elapsedTicks, passengers);
+  return run.phase === 'dropoff' ? passengers : 0;
 }

@@ -98,6 +98,47 @@ describe('driver view', () => {
     }
   });
 
+  it.each([[320, 568], [667, 375]])('frames animated boarding at %sx%s', (width, height) => {
+    const view = createScene();
+    try {
+      const knobs = DEFAULT_DESIGN.globals;
+      const run = createRun(1);
+      const coast = { steer: 0, up: false, down: false, gas: false, brake: false };
+      acceptRequest(run, 0);
+      Object.assign(run.van, PICKUP);
+      stepRun(run, coast, knobs);
+      stepRun(run, { ...coast, action: true }, knobs);
+      const stop = run.loading!;
+      stop.loaded = stop.bags.length;
+      Object.assign(stop.walker!, seatPosition(run.van));
+      stepRun(run, { ...coast, action: true }, knobs);
+      stepRun(run, { ...coast, action: true }, knobs);
+      view.resize(width, height);
+      view.sync(run, knobs);
+      const rider = view.scene.getObjectByName('pickup-passenger-1')!;
+      const initialX = rider.position.x;
+      const door = view.scene.getObjectByName('passenger-door')!;
+      const closed = door.position.z;
+      for (let i = 0; i < 45; i++) stepRun(run, coast, knobs);
+      view.sync(run, knobs);
+      expect(rider.position.x).toBeLessThan(initialX);
+      expect(door.position.z).toBeLessThan(closed - 1);
+      for (const object of [rider, door]) {
+        const projected = object.getWorldPosition(new Vector3()).project(view.camera);
+        expect(Math.abs(projected.x)).toBeLessThan(0.8);
+        expect(Math.abs(projected.y)).toBeLessThan(0.85);
+        expect(projected.z).toBeLessThan(1);
+      }
+
+      for (let i = 0; i < 150; i++) stepRun(run, coast, knobs);
+      view.sync(run, knobs);
+      expect(view.scene.getObjectByName('pickup-passengers')!.visible).toBe(false);
+      expect(view.scene.getObjectByName('driver-cockpit')!.visible).toBe(true);
+    } finally {
+      view.dispose();
+    }
+  });
+
   it('paints chevrons above the active lane and points them toward pick-up', () => {
     const view = createScene();
     try {

@@ -105,12 +105,12 @@ async function start() {
       runtime.onStep((_dt, frames) => {
         const { run } = game.state();
         const { phase, trips, lastCharge, loading } = run;
-        const { carrying, loaded, walker } = loading ?? {};
+        const { boardingTick, carrying, loaded, walker } = loading ?? {};
         const easierLuggage = game.state().easierLuggage;
         game.step(frames.find(({ playerIndex }) => playerIndex === runtime.localPlayerIndex));
         const next = game.state().run;
         const luggageChanged = next.loading !== loading || carrying !== next.loading?.carrying
-          || loaded !== next.loading?.loaded || walker !== next.loading?.walker;
+          || loaded !== next.loading?.loaded || walker !== next.loading?.walker || boardingTick !== next.loading?.boardingTick;
         const shiftEnded = phase !== 'complete' && next.phase === 'complete';
         if (next !== run || next.trips !== trips || next.lastCharge !== lastCharge || shiftEnded
           || luggageChanged || easierLuggage !== game.state().easierLuggage) {

@@ -2,9 +2,9 @@ import { FIXED_DT } from '@gm/sdk/core';
 import { createMenu } from '@gm/sdk/menu';
 
 import { distance } from './city.js';
-import { canHandleLuggage, headingTo, luggageTarget } from './luggage.js';
+import { canHandleLuggage, headingTo, luggageTarget, pickupActionLabel } from './luggage.js';
 import { rideActions } from './manifest.js';
-import { routeHint, type Route } from './navigation.js';
+import { routeInstruction, stopNames, type Route } from './navigation.js';
 import { createRouteMap } from './route-map.js';
 import { lightAhead } from './signals.js';
 import { amountOwed, balance, destinationName, isDriving, onBoard, runEnded, shiftTime, weeklyPassengers, weekOutcome, type RunState } from './sim.js';
@@ -27,11 +27,16 @@ export function createHud(command: (action: Command) => void, focusGame: () => v
   const helpTopic = get('help-topic');
   const helpPages = [...helpContent.querySelectorAll<HTMLElement>('[data-help-page]')];
   const board = get('on-board');
-  const mapCanvas = get<HTMLCanvasElement>('route-map');
-  const map = createRouteMap(mapCanvas);
+  const map = createRouteMap(get<HTMLCanvasElement>('route-map'));
+  const gpsDestination = get('gps-destination');
+  const gpsInstruction = get('gps-text');
+  const gpsArrow = get('gps-arrow');
+  const gpsAnnouncement = get('gps-announcement');
+  let lastInstruction = '';
   const luggageStatus = get('luggage-status');
   const luggageControls = get('luggage-controls');
   const luggageAction = get<HTMLButtonElement>('luggage-action');
+  const luggageActionLabel = get('luggage-action-label');
   const luggageReach = get<HTMLButtonElement>('luggage-reach');
   const tipNotice = get('tip-notice');
   const speedStat = get('speed-stat');
@@ -218,13 +223,15 @@ export function createHud(command: (action: Command) => void, focusGame: () => v
     update(run: RunState, paused: boolean, confirmingRestart: boolean, helpOpen: boolean, easierLuggage: boolean, route: Route, labels: Record<'pickup' | 'airport' | 'hotel', Marker>) {
       const stop = run.loading;
       const walker = stop?.walker;
-      const stage = stop ? walker ? 'Load luggage' : 'Stopped at pick-up' : run.phase === 'dropoff' && run.active
+      const boarding = stop?.boardingTick !== undefined;
+      const stage = stop ? boarding ? 'Boarding passengers' : walker ? 'Load luggage' : 'Stopped at pick-up' : run.phase === 'dropoff' && run.active
         ? `Drive to ${destinationName(run.active.destination)}`
         : run.phase === 'freeDrive' ? 'All rides complete' : 'Stop at pick-up';
       set(goal, `Day ${run.day} · ${stage}`);
-      const target = stop && luggageTarget(stop, run.van);
+      const target = stop && walker && luggageTarget(stop, run.van);
+      const label = stop ? pickupActionLabel(stop) : '';
       const ready = !!stop && canHandleLuggage(stop, run.van, easierLuggage);
-      let guidance = ready ? 'Press Action.' : '';
+      let guidance = '';
       if (target && walker && !ready) {
         const angle = headingTo(walker, target.point) - walker.yaw;
         const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -232,14 +239,15 @@ export function createHud(command: (action: Command) => void, focusGame: () => v
         guidance = Math.abs(turn) < 0.44 ? `Walk forward · ${metres} m`
           : `Turn ${turn > 0 ? 'right' : 'left'} · ${metres} m`;
       }
-      set(hint, stop ? guidance : run.phase === 'freeDrive' ? 'Drive until the shift ends at 5:00 PM.' : routeHint(route));
-      const luggageText = stop && target ? `Bags loaded ${stop.loaded} of ${stop.bags.length} · ${target.label}` : '';
+      set(hint, stop ? guidance : run.phase === 'freeDrive' ? 'Drive until the shift ends at 5:00 PM.' : '');
+      const luggageText = stop ? `Bags loaded ${stop.loaded} of ${stop.bags.length}${boarding ? '' : ` · ${target ? target.label : label}`}` : '';
       set(luggageStatus, luggageText);
+      set(luggageActionLabel, label);
       luggageAction.setAttribute('aria-disabled', String(!ready));
       luggageReach.setAttribute('aria-pressed', String(easierLuggage));
       speedStat.hidden = !!stop;
-      mapCanvas.hidden = !!stop;
       restart.hidden = !!walker;
+      board.setAttribute('aria-live', boarding ? 'off' : 'polite');
       set(board, `On board ${onBoard(run)}`);
       set(time, shiftTime(run));
       set(crashes, String(run.crashes));
@@ -259,10 +267,23 @@ export function createHud(command: (action: Command) => void, focusGame: () => v
       const menuOpen = helpOpen || confirmingRestart || paused || !driving;
       pause.disabled = menuOpen;
       help.disabled = menuOpen;
-      luggageControls.hidden = menuOpen || !stop;
+      luggageControls.hidden = menuOpen || !stop || boarding;
       const tip = run.lastTip;
       set(tipNotice, !menuOpen && tip && (run.elapsedTicks - tip.tick) * FIXED_DT < 4 ? `Group tipped $${tip.amount}.` : '');
-      if (!menuOpen && !stop) map(run.van, route);
+      if (!menuOpen) {
+        const instruction = routeInstruction(route);
+        const destination = route ? stopNames[route.destination] : '';
+        const instructionText = [instruction.action, instruction.distance].filter(Boolean).join(' ');
+        set(gpsDestination, destination);
+        set(gpsInstruction, instructionText);
+        set(gpsArrow, instruction.arrow);
+        const instructionKey = `${destination}|${instruction.action}|${instruction.turnAt?.x},${instruction.turnAt?.z}|${instruction.distance === 'now'}`;
+        if (lastInstruction !== instructionKey) {
+          lastInstruction = instructionKey;
+          set(gpsAnnouncement, [destination, instructionText].filter(Boolean).join('. '));
+        }
+        map(run.van, route);
+      }
       restart.disabled = menuOpen;
       const ahead = menuOpen || stop ? undefined : lightAhead(run.van, run.elapsedTicks);
       set(light, ahead ? `Light ahead: ${ahead.light}` : '');
@@ -284,7 +305,7 @@ export function createHud(command: (action: Command) => void, focusGame: () => v
         const element = get(`${name}-label`);
         element.hidden = !marker || dialog.open;
         if (marker) {
-          element.style.left = `${marker.x}%`;
+          element.style.setProperty('--marker-left', `${marker.x}%`);
           element.style.setProperty('--marker-top', `${marker.y}%`);
         }
       }

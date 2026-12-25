@@ -20,7 +20,6 @@ const packs = [
   },
   kenney('kenney-car-kit', '3.1', ['van.glb', 'taxi.glb', 'sedan.glb']),
   kenney('kenney-mini-characters', '1.0', ['character-female-b.glb', 'character-male-c.glb']),
-  kenney('kenney-city-kit-suburban', '2.0', ['building-type-a.glb', 'building-type-g.glb']),
   kenney('kenney-road-block-kit', '2.0', ['grass-road.glb', 'grass-road-corner.glb']),
   kenney('kenney-city-kit-roads', '2.1', ['road-sign-stop.glb']),
   {

@@ -2,7 +2,7 @@ import { AIRPORT, EAST, HOTEL, LANE, PICKUP, SOUTH, airportNorthing, clamp, dist
 import type { RunState } from './sim.js';
 
 type Stop = 'pickup' | 'hotel' | 'airport';
-const stops = { pickup: PICKUP, hotel: HOTEL, airport: AIRPORT };
+export const stopLocations = { pickup: PICKUP, hotel: HOTEL, airport: AIRPORT };
 export const stopNames = { pickup: 'Pick-up', hotel: 'Hotel', airport: 'Airport' };
 
 const loop = lanes[0];
@@ -88,9 +88,9 @@ function shortestPaths(destination: Stop) {
 const paths = { pickup: shortestPaths('pickup'), hotel: shortestPaths('hotel'), airport: shortestPaths('airport') };
 
 export function currentRoute({ van, phase, active }: RunState) {
-  if (!active || (phase !== 'pickup' && phase !== 'dropoff')) return null;
+  if (!active || (phase !== 'pickup' && phase !== 'loading' && phase !== 'dropoff')) return null;
   const destination: Stop = phase === 'pickup' ? 'pickup' : active.destination;
-  if (inZone(van, stops[destination])) return { destination, points: [junctions[destination]], inBay: true };
+  if (inZone(van, stopLocations[destination])) return { destination, points: [junctions[destination]], inBay: true };
 
   // Snap to the nearest directed road. Heading breaks ties where the access road joins the loop.
   let best: { edge: typeof edges[number]; index: number; point: Point; score: number } | undefined;
@@ -115,26 +115,51 @@ export function currentRoute({ van, phase, active }: RunState) {
 
 export type Route = ReturnType<typeof currentRoute>;
 
-export function routeHint(route: Route) {
-  if (!route) return '';
-  if (route.inBay) return 'In bay. Hold Brake to stop.';
-  const name = stopNames[route.destination];
-  const { points } = route;
+function segmentYaw(a: Point, b: Point) {
+  return Math.atan2(b.x - a.x, a.z - b.z);
+}
+
+function yawDelta(from: number, to: number) {
+  return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+}
+
+export function routeInstruction(route: Route) {
+  if (!route) return { arrow: '↑', action: 'No active route', distance: '' };
+  if (route.inBay) return { arrow: '◆', action: 'Hold Brake to stop', distance: '' };
+
   let metres = 0;
-  let direction: string | undefined;
-  let nextDirection: string | undefined;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!;
-    const b = points[i]!;
+  let initialYaw: number | undefined;
+  let bendStart: number | undefined;
+  const rounded = (value: number) => Math.max(5, Math.round(value / 5) * 5);
+  for (let i = 1; i < route.points.length; i++) {
+    const a = route.points[i - 1]!;
+    const b = route.points[i]!;
     const length = distance(a, b);
+    if (length < 0.001) continue;
+    const yaw = segmentYaw(a, b);
+    initialYaw ??= yaw;
+    const turn = yawDelta(initialYaw, yaw);
+    if (Math.abs(turn) > Math.PI / 30) bendStart ??= metres;
+    if (Math.abs(turn) >= Math.PI / 6) {
+      const right = turn > 0;
+      // Identify a bend by its last turning segment so each successive right or left
+      // turn can be announced even as the route's first point moves along the road.
+      let end = b;
+      let previousYaw = yaw;
+      for (const next of route.points.slice(i + 1)) {
+        const nextYaw = segmentYaw(end, next);
+        if (yawDelta(previousYaw, nextYaw) * Math.sign(turn) < 0.02) break;
+        previousYaw = nextYaw;
+        end = next;
+      }
+      return {
+        arrow: right ? '↱' : '↰',
+        action: right ? 'Turn right' : 'Turn left',
+        distance: bendStart! < 5 ? 'now' : `in ${rounded(bendStart!)} m`,
+        turnAt: end,
+      };
+    }
     metres += length;
-    if (length < 3) continue;
-    const heading = Math.abs(b.x - a.x) > Math.abs(b.z - a.z)
-      ? b.x > a.x ? 'east' : 'west'
-      : b.z > a.z ? 'south' : 'north';
-    direction ??= heading;
-    if (heading !== direction) nextDirection ??= heading;
   }
-  const instruction = nextDirection ? `Head ${direction}, then ${nextDirection}` : `Head ${direction ?? 'toward the bay'}`;
-  return `${name} · ${instruction} · ${Math.round(metres / 5) * 5} m`;
+  return { arrow: '↑', action: 'Continue straight', distance: `for ${rounded(metres)} m` };
 }

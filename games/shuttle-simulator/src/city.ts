@@ -53,17 +53,53 @@ export const roads: Box[] = [
 const buildingGrid = Array.from({ length: 42 }, (_, i) => {
   const column = i % 6;
   const row = Math.floor(i / 6);
-  if (row >= 5 && (column === 1 || column === 2)) return null;
+  if (row >= 4 && (column === 1 || column === 2)) return null;
   return {
-    x: 26 + column * 32,
+    x: column === 0 ? 28 : 26 + column * 32,
     z: -101 + row * 31,
-    width: 30,
+    width: column === 0 ? 26 : 30,
     depth: 29,
     height: 6 + ((column * 3 + row * 5) % 8) * 1.5,
+    hangar: row >= 5 && column === 3,
+    face: column < 3 ? -1 : 1,
   };
 });
 
 export const buildings = buildingGrid.filter((block) => block !== null);
+export const loadingDockOffsets = [-8, 0, 8];
+export const loadingDocks: Box[] = buildings.filter(({ hangar }) => !hangar).flatMap(({ x, z, width, face }) =>
+  loadingDockOffsets.map((offset) => ({ x: x + face * (width / 2 + 0.46), z: z + offset, width: 0.92, depth: 4.25 })));
+
+export const containers = [
+  { x: 12, z: -44, width: 2.45, depth: 6, levels: 2 },
+  { x: 12, z: 17, width: 2.45, depth: 6, levels: 1 },
+  { x: 76, z: 93, width: 6, depth: 2.45, levels: 2 },
+  { x: 75, z: 98, width: 6, depth: 2.45, levels: 1 },
+];
+export const parkedTrucks: Box[] = [
+  { x: 12, z: -67, width: 2.5, depth: 9.5 },
+  { x: 198, z: 14, width: 2.5, depth: 9.5 },
+  { x: 76, z: 83, width: 2.5, depth: 9.5 },
+];
+export const fuelTanks = [
+  { x: 72, z: 74, radius: 2.1, height: 3.7 },
+  { x: 78, z: 74, radius: 2.4, height: 4.5 },
+];
+export const airfieldFences: Box[] = [
+  { x: 74, z: 36, width: 64, depth: 0.14 },
+  { x: 47, z: 51, width: 10, depth: 0.14 },
+];
+export const parkedPlanes: readonly Point[] = [{ x: 47, z: 42 }, { x: 81, z: 23 }];
+export const planeParts = [
+  { x: 0, z: 0, width: 1.55, depth: 11 },
+  { x: 0, z: 0.45, width: 12, depth: 1.95 },
+  { x: 0, z: 4.3, width: 4.2, depth: 1.1 },
+];
+const serviceObstacles = [
+  ...containers, ...parkedTrucks, ...airfieldFences,
+  ...parkedPlanes.flatMap((plane) => planeParts.map((part) => ({ ...part, x: plane.x + part.x, z: plane.z + part.z }))),
+];
+const solidObstacles = [terminal, tower, ...serviceObstacles, ...loadingDocks];
 
 export const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -82,12 +118,13 @@ export function hitsCity({ x, z }: Point, radius = vanRadius): boolean {
   const column = clamp(Math.round((x - 26) / 32), 0, 5);
   const row = clamp(Math.round((z + 101) / 31), 0, 6);
   const box = buildingGrid[row * 6 + column];
-  return [box, terminal, tower].some((obstacle) => {
-    if (!obstacle) return false;
+  const overlaps = (obstacle: Box) => {
     const dx = Math.max(0, Math.abs(x - obstacle.x) - obstacle.width / 2);
     const dz = Math.max(0, Math.abs(z - obstacle.z) - obstacle.depth / 2);
     return dx * dx + dz * dz < radius * radius;
-  });
+  };
+  return !!(box && overlaps(box)) || solidObstacles.some(overlaps) ||
+    fuelTanks.some((tank) => (x - tank.x) ** 2 + (z - tank.z) ** 2 < (tank.radius + radius) ** 2);
 }
 
 interface LaneSegment {

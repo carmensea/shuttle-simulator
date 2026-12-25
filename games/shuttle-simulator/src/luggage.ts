@@ -30,6 +30,21 @@ export interface LoadingStop {
   walker: Walker | null;
   tip: number;
   doorTick: number;
+  boardingTick?: number;
+}
+
+const BOARDING_WALK_SECONDS = 1.4;
+const BOARDING_INTERVAL = 0.14;
+
+export function boardingProgress(stop: LoadingStop, tick: number, index: number) {
+  if (stop.boardingTick === undefined) return 0;
+  return clamp(((tick - stop.boardingTick) * FIXED_DT - index * BOARDING_INTERVAL) / BOARDING_WALK_SECONDS, 0, 1);
+}
+
+export function boardedCount(stop: LoadingStop, tick: number, passengers: number) {
+  let count = 0;
+  while (count < passengers && boardingProgress(stop, tick, count) === 1) count++;
+  return count;
 }
 
 export function createLoadingStop(daySeed: number, slot: number): LoadingStop {
@@ -59,8 +74,16 @@ export function luggageTarget(stop: LoadingStop, van: Point) {
   return { label: `Pick up bag ${stop.loaded + 1} · ${name}`, point: bagPosition(van, stop.loaded) };
 }
 
+export function pickupActionLabel(stop: LoadingStop) {
+  if (stop.boardingTick !== undefined) return 'Boarding passengers';
+  if (!stop.walker) return stop.loaded === stop.bags.length ? 'Pick up passengers' : 'Get out';
+  if (stop.carrying) return 'Load bag';
+  return stop.loaded === stop.bags.length ? 'Get in' : 'Pick up bag';
+}
+
 export function canHandleLuggage(stop: LoadingStop, van: Point, easier: boolean) {
-  return !stop.walker || distance(stop.walker, luggageTarget(stop, van).point) <= (easier ? 2.35 : 1.45);
+  return stop.boardingTick === undefined &&
+    (!stop.walker || distance(stop.walker, luggageTarget(stop, van).point) <= (easier ? 2.35 : 1.45));
 }
 
 export function walk(walker: Walker, van: Point, turn: number, stride: number) {

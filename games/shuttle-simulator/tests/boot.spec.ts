@@ -14,7 +14,7 @@ const hasLocalArt = existsSync(new URL('../public/assets/kenney-car-kit/van.glb'
 
 async function waitForArt(page: Page) {
   if (!hasLocalArt) return;
-  const modelCount = (hasRoadArt ? 12 : 10) + Number(hasShuttleArt);
+  const modelCount = (hasRoadArt ? 10 : 8) + Number(hasShuttleArt);
   await expect(page.locator('html')).toHaveAttribute('data-art-models', String(modelCount), { timeout: 30_000 });
 }
 
@@ -66,7 +66,7 @@ test('plays a full pick-up and drives off with the passengers', async ({ page },
     await hold('ArrowUp', distance(walker, point) / 2.6 * 1_000);
   };
   const luggage = page.locator('#luggage-status');
-  const actionButton = page.getByRole('button', { name: 'Action', exact: true });
+  const actionButton = page.locator('#luggage-action');
 
   // The shuttle starts facing north in the lane that passes through the bay.
   await hold('ArrowUp', 4_100);
@@ -77,6 +77,7 @@ test('plays a full pick-up and drives off with the passengers', async ({ page },
   const bagCount = parked.loading!.bags.length;
   await expect(luggage).toHaveText(`Bags loaded 0 of ${bagCount} · Get out`);
 
+  await expect(actionButton).toHaveAccessibleName('Get out');
   await action();
   await expect(luggage).toHaveText(new RegExp(`Bags loaded 0 of ${bagCount} · Pick up bag 1`));
   expect((await run()).loading!.walker).toBeTruthy();
@@ -84,12 +85,14 @@ test('plays a full pick-up and drives off with the passengers', async ({ page },
 
   for (let loaded = 0; loaded < bagCount; loaded++) {
     const ready = await run();
+    await expect(actionButton).toHaveAccessibleName('Pick up bag');
     await walkTo(luggageTarget(ready.loading!, ready.van).point);
     await expect(actionButton).toHaveAttribute('aria-disabled', 'false');
     await action();
     await expect(luggage).toHaveText(`Bags loaded ${loaded} of ${bagCount} · Load at luggage door`);
     if (loaded === 0) await screenshot('02-carry-bag');
 
+    await expect(actionButton).toHaveAccessibleName('Load bag');
     const carrying = await run();
     const rear = luggageTarget(carrying.loading!, carrying.van).point;
     // Approach the rear door from the kerb side to stay clear of the van body.
@@ -103,8 +106,23 @@ test('plays a full pick-up and drives off with the passengers', async ({ page },
   await screenshot('03-all-bags-loaded');
   const loaded = await run();
   await walkTo(seatPosition(loaded.van));
+  await expect(actionButton).toHaveAccessibleName('Get in');
   await expect(actionButton).toHaveAttribute('aria-disabled', 'false');
   await action();
+  expect(await run()).toMatchObject({ phase: 'loading', loading: { walker: null } });
+  await expect(page.locator('#on-board')).toHaveText('On board 0');
+  const board = page.getByRole('button', { name: 'Pick up passengers', exact: true });
+  await expect(board).toBeEnabled();
+  await hold('ArrowUp', 300);
+  expect((await run()).van.speed).toBe(0);
+  await board.click();
+  await advance(page, 17);
+  await hold('ArrowUp', 1_650);
+  const boarding = await run();
+  expect(boarding).toMatchObject({ phase: 'loading', van: { speed: 0 } });
+  await expect(page.locator('#on-board')).toHaveText(/^On board [1-9]/);
+  await screenshot('04-boarding');
+  await advance(page, 2_000);
   expect(await run()).toMatchObject({ phase: 'dropoff', loading: null });
   await expect(page.locator('#on-board')).toHaveText(`On board ${parked.active!.passengers}`);
 
@@ -113,6 +131,7 @@ test('plays a full pick-up and drives off with the passengers', async ({ page },
   expect(departing).toMatchObject({ phase: 'dropoff', crashes: 0 });
   expect(departing.van.speed).toBeGreaterThan(0);
   expect(departing.van.z).toBeLessThan(PICKUP.z - PICKUP.depth / 2);
+  await page.screenshot({ path: join(testInfo.project.outputDir, 'drive.png') });
 });
 
 test('boots and renders, drives from the keyboard, and can pause and restart', async ({ page }, testInfo) => {
@@ -355,9 +374,10 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       Object.assign(state.run.van, PICKUP, { speed: 0 });
       await page.evaluate(({ tick, state }) => window.__gm?.restore({ saveSchemaVersion: 1, data: state }, tick), { tick, state });
       await advance(page, 17);
-      const action = page.getByRole('button', { name: 'Action', exact: true });
+      const action = page.getByRole('button', { name: 'Get out', exact: true });
       const luggage = page.locator('#luggage-status');
       await expect(action).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('region', { name: 'GPS' })).toBeInViewport({ ratio: 1 });
       await expect(action).toHaveAttribute('aria-disabled', 'false');
       await expect(luggage).toHaveText(/Bags loaded 0 of [234] · Get out/);
       await action.tap();
@@ -370,6 +390,47 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       expect(run.loading.walker).toBeTruthy();
       expect(run.van.speed).toBe(0);
       expect(run.elapsedTicks).toBeGreaterThan(state.run.elapsedTicks);
+
+      const seated = await snapshot(page);
+      const stop = seated.state.run.loading;
+      stop.loaded = stop.bags.length;
+      stop.walker = null;
+      await page.evaluate(({ tick, state }) => window.__gm?.restore({ saveSchemaVersion: 1, data: state }, tick), seated);
+      await advance(page, 17);
+      const board = page.getByRole('button', { name: 'Pick up passengers', exact: true });
+      await expect(board).toBeInViewport({ ratio: 1 });
+      const target = (await board.boundingBox())!;
+      expect(target.width).toBeGreaterThanOrEqual(44);
+      expect(target.height).toBeGreaterThanOrEqual(44);
+      await board.tap();
+      await advance(page, 17);
+      await expect(page.getByRole('heading', { name: /Boarding passengers/ })).toBeVisible();
+      await advance(page, 3_200);
+      await expect(page.locator('#on-board')).toHaveText(`On board ${run.active.passengers}`);
+      await expect(page.getByRole('button', { name: 'Gas', exact: true })).toBeVisible();
+    });
+
+    test('keeps GPS readable and clear of the road centre and driving controls', async ({ page }) => {
+      await boot(page);
+      const gps = page.getByRole('region', { name: 'GPS' });
+      await expect(gps).toBeInViewport({ ratio: 1 });
+      await expect(gps.getByRole('img')).toHaveAccessibleDescription(/Pick-up Continue straight for 40 m/);
+      const box = (await gps.boundingBox())!;
+      expect(box.x).toBeGreaterThan(viewport.width / 2);
+      expect(box.y + box.height).toBeLessThan(viewport.height / 2);
+      for (const button of ['Gas', 'Brake', 'Pause', 'Restart day', 'Help']) {
+        const control = (await page.getByRole('button', { name: button, exact: true }).boundingBox())!;
+        const overlaps = box.x < control.x + control.width && control.x < box.x + box.width &&
+          box.y < control.y + control.height && control.y < box.y + box.height;
+        expect(overlaps, button).toBe(false);
+      }
+      const live = page.locator('#gps-announcement');
+      const first = await live.textContent();
+      await page.keyboard.down('ArrowUp');
+      await advance(page, 1_600);
+      await page.keyboard.up('ArrowUp');
+      await expect(gps.locator('#gps-text')).not.toHaveText('Continue straight for 40 m');
+      await expect(live).toHaveText(first!);
     });
 
     test('fits the controls and supports floating drag, Gas, Brake and release', async ({ page }) => {

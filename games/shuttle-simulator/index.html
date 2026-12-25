@@ -8,7 +8,7 @@
   </head>
   <body>
     <main>
-      <canvas id="game" data-gm-play-area tabindex="0" aria-label="Shuttle play area" aria-describedby="hint"></canvas>
+      <canvas id="game" data-gm-play-area tabindex="0" aria-label="Shuttle play area" aria-describedby="hint gps-destination gps-text"></canvas>
       <section id="hud" aria-label="Shuttle progress">
         <h1 id="goal">Starting shuttle simulator…</h1>
         <p id="hint"></p>
@@ -41,13 +41,18 @@
 
       <div id="luggage-controls" class="run-actions" hidden>
         <button id="luggage-action" type="button" aria-keyshortcuts="E" aria-describedby="luggage-status hint">
-          Action <span aria-hidden="true">· E / X or □</span>
+          <span id="luggage-action-label">Get out</span> <span class="action-shortcut" aria-hidden="true">E / X or □</span>
         </button>
       </div>
 
-      <canvas id="route-map" width="224" height="256" role="img" aria-label="Route map" aria-describedby="hint">
-        The route directions are given in the shuttle progress panel.
-      </canvas>
+      <section id="gps" aria-label="GPS">
+        <canvas id="route-map" width="224" height="148" role="img" aria-label="Route map" aria-describedby="gps-destination gps-instruction">
+          Read the destination and turn instruction below.
+        </canvas>
+        <p id="gps-destination"></p>
+        <p id="gps-instruction"><span id="gps-arrow" aria-hidden="true"></span> <span id="gps-text"></span></p>
+      </section>
+      <span id="gps-announcement" class="sr-only" role="status" aria-atomic="true"></span>
 
       <span id="announcement" class="sr-only" role="status" aria-atomic="true"></span>
       <span id="charge-announcement" class="sr-only" role="status" aria-atomic="true"></span>
@@ -64,13 +69,13 @@
         <section id="controls-help" hidden aria-label="Driving and trip instructions">
           <h2 id="help-topic" aria-live="polite"></h2>
           <div data-help-page="Trips and directions">
-            <p>Choose a ride and follow the painted chevrons or the directions in the HUD. On larger screens, the north-up map shows your shuttle as a triangle and the destination as a diamond.</p>
-            <p>Stop over the bay stripes to pick up or drop off. Load the bags before driving away from pick-up. Check the On board count and the mirror. At the terminal, follow the return lane to the city loop.</p>
+            <p>Choose a ride and follow the painted chevrons or the GPS. The map rotates with the shuttle and shows the route in gold. The diamond marks the destination. Read the next turn and distance below the map.</p>
+            <p>Stop over the bay stripes to pick up or drop off. Load the bags, get in and press Pick up passengers. Wait for everyone to board before driving away. Check the On board count and the mirror. At the terminal, follow the return lane to the city loop.</p>
           </div>
           <div data-help-page="Loading luggage" hidden>
-            <p>Stop at pick-up and press Action to get out. Walk forward or back with Up/Down, W/S, or the joystick. Turn with Left/Right, A/D, or by moving the joystick sideways.</p>
-            <p>Follow the diamond to the next bag. Press Action near it, carry it to the luggage door at the rear, and press Action again. After the last bag, return to the marked door and press Action to get back in.</p>
-            <p>Use E, the controller’s west button (X or □), or tap Action. Easy reach extends the interaction range. You can face any direction and act any time within reach.</p>
+            <p>Stop at pick-up and select Get out. Walk forward or back with Up/Down, W/S, or the joystick. Turn with Left/Right, A/D, or by moving the joystick sideways.</p>
+            <p>Follow the diamond to the next bag. Select Pick up bag, carry it to the luggage door at the rear, then select Load bag. After the last bag, return to the marked door and select Get in.</p>
+            <p>Use E, the controller’s west button (X or □), or tap the labelled button for the current action. Easy reach extends the interaction range. You can face any direction and act any time within reach.</p>
             <div class="run-actions"><button id="luggage-reach" type="button" aria-pressed="false">Easy luggage reach</button></div>
           </div>
           <div data-help-page="Keyboard and controller" hidden>
