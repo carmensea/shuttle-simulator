@@ -32,6 +32,16 @@ describe('the build writes the files a published build needs', () => {
     });
   });
 
+  it('declares the floating stick in the default zone and hold-to-drive Gas for the host', () => {
+    const published = gameManifestSchema.parse(readJson('manifest.json'));
+    expect(published.inputs.controls?.gameplay).toEqual({
+      layout: 'stick',
+      stick: 'direction',
+      stickMode: 'floating',
+      buttons: [{ action: 'gas', icon: 'run', label: 'Gas', behavior: 'hold' }],
+    });
+  });
+
   it('dist/design/design.json is the folded shuttle design', () => {
     const design = DesignDocSchema.parse(readJson('design/design.json'));
     expect(design.entities).toEqual(DEFAULT_DESIGN.entities);

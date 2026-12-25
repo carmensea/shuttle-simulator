@@ -12,6 +12,8 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     // The pinned SDK's barrels also load Rapier and the texture transcoder. This build only uses the renderer and tier.
     alias: [
+      // Keep the standalone chunk on the touch entry point of the pinned host.
+      { find: /^@gm\/host$/, replacement: fileURLToPath(new URL('overlay.js', import.meta.resolve('@gm/host'))) },
       { find: /^@gm\/sdk\/three$/, replacement: fileURLToPath(new URL('renderer.js', import.meta.resolve('@gm/sdk/three'))) },
       { find: /^@gm\/sdk\/assets$/, replacement: fileURLToPath(new URL('tier.js', import.meta.resolve('@gm/sdk/assets'))) },
     ],

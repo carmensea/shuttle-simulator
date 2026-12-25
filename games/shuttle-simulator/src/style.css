@@ -59,7 +59,7 @@ p { margin: 0.18rem 0; }
 .stats dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .run-actions { display: flex; flex-wrap: wrap; gap: 0.42rem; }
 
-button {
+.run-actions button {
   min-inline-size: 44px;
   min-block-size: 44px;
   padding: 0.25rem 0.7rem;
@@ -71,9 +71,9 @@ button {
   font-weight: 650;
   cursor: pointer;
 }
-button:focus-visible { outline: 3px solid #ffd577; outline-offset: 2px; }
-button:hover { background: #404d58; }
-button:disabled { opacity: 0.7; cursor: default; }
+.run-actions button:focus-visible { outline: 3px solid #ffd577; outline-offset: 2px; }
+.run-actions button:hover { background: #404d58; }
+.run-actions button:disabled { opacity: 0.7; cursor: default; }
 
 .badge {
   position: fixed;
@@ -101,77 +101,19 @@ button:disabled { opacity: 0.7; cursor: default; }
   white-space: nowrap;
 }
 
-#preview-controls { display: none; }
-
 .touch-help { display: none; }
 
-/* On phones the joystick shows its own directions; keep the road clear. The text still describes the controls. */
+/* Keep the road clear on phones while leaving the instructions available to assistive technology. */
 @media (hover: none) and (pointer: coarse) {
   .touch-help { display: inline; }
   .desktop-directions, .desk-help { display: none; }
-  #controls-help { display: none; }
-}
-
-@media (any-pointer: coarse) {
-  #preview-controls {
-    position: fixed;
-    bottom: max(0.65rem, env(safe-area-inset-bottom));
-    left: max(0.65rem, env(safe-area-inset-left));
-    right: max(0.65rem, env(safe-area-inset-right));
-    display: flex;
-    align-items: end;
-    justify-content: space-between;
-    pointer-events: none;
-    z-index: 3;
-  }
-
-  #preview-controls button, #drive-joystick {
-    pointer-events: auto;
-    touch-action: none;
-    background: #171f26;
-  }
-
-  #drive-joystick {
-    position: relative;
-    inline-size: 120px;
-    block-size: 120px;
-    border: 2px solid #a8b6c0;
-    border-radius: 50%;
-  }
-
-  .joystick-directions {
+  #controls-help {
     position: absolute;
-    inset: 2px;
-    display: grid;
-    grid-template-areas: ". up ." "left . right" ". down .";
-    grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 1fr);
-    font-size: 1.25rem;
-    place-items: center;
-    pointer-events: none;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-
-  .joystick-directions span:nth-child(1) { grid-area: up; }
-  .joystick-directions span:nth-child(2) { grid-area: left; }
-  .joystick-directions span:nth-child(3) { grid-area: right; }
-  .joystick-directions span:nth-child(4) { grid-area: down; }
-
-  .joystick-knob {
-    position: absolute;
-    inset: 50% auto auto 50%;
-    inline-size: 42px;
-    block-size: 42px;
-    border: 2px solid #a8b6c0;
-    border-radius: 50%;
-    background: #404d58;
-    pointer-events: none;
-    transform: translate(-50%, -50%) translate(var(--stick-x, 0px), var(--stick-y, 0px));
-  }
-
-  #drive-joystick[data-held] .joystick-knob { background: #f2ca75; }
-
-  #preview-controls [data-action="gas"] { min-width: 60px; min-height: 60px; }
-  #preview-controls button[data-held] { background: #f2ca75; color: #171f26; }
 }
 
 @media (max-height: 420px) {

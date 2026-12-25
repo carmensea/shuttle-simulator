@@ -23,7 +23,7 @@
           <button id="restart" type="button" disabled>Restart</button>
         </div>
         <p id="controls-help">
-          <span class="touch-help">Hold a spot on the joystick or drag it. Up cruises, down slows and backs up, and sideways steers.</span>
+          <span class="touch-help">Touch the lower-left area and drag the floating joystick. Up cruises, down slows and backs up, and sideways steers.</span>
           <span class="desktop-directions">Up cruises, Down slows and backs up, Left and Right steer.</span>
           Hold Gas to speed up. Release to coast.
           <span class="desk-help">
@@ -38,15 +38,7 @@
       <span id="pickup-label" class="badge marker" hidden aria-hidden="true">Pick-up</span>
       <span id="airport-label" class="badge marker" hidden aria-hidden="true">Airport</span>
 
-      <div id="preview-controls" role="group" aria-label="Touch driving controls" hidden>
-        <div id="drive-joystick" role="group" aria-label="Driving joystick" aria-describedby="controls-help">
-          <span class="joystick-directions" aria-hidden="true">
-            <span>↑</span><span>←</span><span>→</span><span>↓</span>
-          </span>
-          <span class="joystick-knob" aria-hidden="true"></span>
-        </div>
-        <button type="button" data-action="gas">Gas</button>
-      </div>
+      <div id="preview-controls" role="group" aria-label="Touch driving controls" hidden></div>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

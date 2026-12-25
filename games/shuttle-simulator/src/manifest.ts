@@ -28,7 +28,7 @@ export const manifest: GameManifest = {
     controls: {
       gameplay: {
         layout: 'stick',
-        stickMode: 'fixed',
+        stickMode: 'floating',
         stick: 'direction',
         buttons: [{ action: 'gas', icon: 'run', label: 'Gas', behavior: 'hold' }],
       },

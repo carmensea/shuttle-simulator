@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ref=bcaa633931e26458bf8731506340e62986334574
+ref=e2bd2b05b93233263ca6645682c16e727c1306d1
 source_repo=${1:-https://github.com/aiur-team/open-game-maker.git}
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 scratch=$(mktemp -d)
@@ -13,10 +13,10 @@ git -C "$scratch/ogm" checkout --detach "$ref"
 cd "$scratch/ogm"
 # Skip upstream install scripts, including the hook installer.
 pnpm install --frozen-lockfile --ignore-scripts
-pnpm --filter @ogm/contracts --filter @ogm/iframe-bridge --filter @gm/sdk run build
+pnpm --filter @ogm/contracts --filter @ogm/iframe-bridge --filter @gm/sdk --filter @gm/host run build
 
 mkdir "$scratch/packs"
-for package in contracts iframe-bridge sdk; do
+for package in contracts iframe-bridge sdk host; do
   pnpm --dir "packages/$package" pack --pack-destination "$scratch/packs"
 done
 

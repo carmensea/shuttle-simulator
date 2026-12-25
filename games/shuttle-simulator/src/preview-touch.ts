@@ -1,0 +1,49 @@
+import { TouchOverlay } from '@gm/host';
+import type { ActionFrame } from '@ogm/contracts';
+
+import { manifest, mapping } from './manifest.js';
+
+export function mountTouchControls(playerIndex: number, send: (frame: ActionFrame) => void) {
+  const layer = document.querySelector<HTMLElement>('#preview-controls')!;
+  const events = new AbortController();
+  const { signal } = events;
+  let driving = false;
+  const overlay = new TouchOverlay({
+    layer,
+    inputs: manifest.inputs,
+    touch: mapping.touch,
+    playerIndex,
+    onFrame: (frame) => {
+      const { direction, gas } = frame.actions;
+      driving = gas === true || (typeof direction === 'object' && (direction.x !== 0 || direction.y !== 0));
+      send(frame);
+    },
+  });
+
+  const release = () => {
+    overlay.setEnabled(false);
+    overlay.setEnabled(true);
+  };
+  window.addEventListener('blur', release, { signal });
+  window.addEventListener('pagehide', release, { signal });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) release();
+  }, { signal });
+  window.addEventListener('touchend', (event) => {
+    // Recover if the browser reports the last finger lifting without a pointer release.
+    if (driving && event.touches.length === 0) release();
+  }, { signal });
+
+  layer.addEventListener('lostpointercapture', (event) => {
+    // The floating stick handles this itself. Gas only listens for pointerup and pointercancel.
+    if (event.target instanceof HTMLButtonElement && event.target.dataset.action === 'gas') {
+      event.target.dispatchEvent(new PointerEvent('pointercancel', { pointerId: event.pointerId }));
+    }
+  }, { signal });
+
+  return () => {
+    events.abort();
+    overlay.dispose();
+    layer.hidden = true;
+  };
+}

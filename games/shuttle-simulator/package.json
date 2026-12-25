@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@gm/host": "workspace:*",
     "@gm/sdk": "workspace:*",
     "@ogm/contracts": "workspace:*",
     "three": "0.186.1",

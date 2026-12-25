@@ -6,6 +6,7 @@ settings:
 
 overrides:
   '@gm/sdk': file:vendor/gm-sdk-0.0.0.tgz
+  '@gm/host': file:vendor/gm-host-0.0.0.tgz
   '@ogm/contracts': file:vendor/ogm-contracts-0.0.0.tgz
   '@ogm/iframe-bridge': file:vendor/ogm-iframe-bridge-0.0.0.tgz
 
@@ -15,6 +16,9 @@ importers:
 
   games/shuttle-simulator:
     dependencies:
+      '@gm/host':
+        specifier: file:../../vendor/gm-host-0.0.0.tgz
+        version: file:vendor/gm-host-0.0.0.tgz
       '@gm/sdk':
         specifier: file:../../vendor/gm-sdk-0.0.0.tgz
         version: file:vendor/gm-sdk-0.0.0.tgz(vitest@5.0.5(@types/node@26.6.6)(vite@7.3.7(@types/node@26.6.6)))
@@ -211,8 +215,12 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@gm/host@file:vendor/gm-host-0.0.0.tgz':
+    resolution: {integrity: sha512-mvi1O4Zvm8VWeoW88iGXwDigQvEpxXolcwK3jhzHDfVEePET9QZD8p9Kk27UD9m0WNMuq3q/+LamGTG/Qw+jXA==, tarball: file:vendor/gm-host-0.0.0.tgz}
+    version: 0.0.0
+
   '@gm/sdk@file:vendor/gm-sdk-0.0.0.tgz':
-    resolution: {integrity: sha512-1t85+93yEYMx9ll5I5UrLSX1ZVd338VtKemrVXP9eOlF3NqRR+GM1UQLPlBSMdNrTCxgEt0NIQ33HMc1Am98mQ==, tarball: file:vendor/gm-sdk-0.0.0.tgz}
+    resolution: {integrity: sha512-53H0Mj4J/OW08l0WgrQJua3JrQVRcqj1t8EdhF1Jyl/4CwUzmakSLw/Xj6DpICUx+Md7v6yJQEVCKsFTcL/GBA==, tarball: file:vendor/gm-sdk-0.0.0.tgz}
     version: 0.0.0
     peerDependencies:
       recast-navigation: 0.43.1
@@ -448,6 +456,10 @@ packages:
     resolution: {integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==}
     engines: {node: '>=18'}
 
+  css-tree@3.2.1:
+    resolution: {integrity: sha512-X7sjQzceUhu1u7Y/ylrRZFU2FS6LRiFVp6rKLPg23y3x3c3DOKAwuXGDp+PAGjh6CSnCjYeAul8pcT8bAl+lSA==}
+    engines: {node: ^10 || ^12.20.0 || ^14.13.0 || >=15.0.0}
+
   entities@8.1.0:
     resolution: {integrity: sha512-kxL7msIffSuh9aaFAMD7rxAIuTRMAHMeBtgHW2yUdWw732ZNh4MehkF2gdjvtdmikkaIP9bFDDJOPlsvm7avrA==}
     engines: {node: '>=20.19.0'}
@@ -511,6 +523,9 @@ packages:
 
   magic-string@1.5.3:
     resolution: {integrity: sha512-0sEF9Kk18C0lziFk/Dkn8b3q4pCSNp19gNJeWY1FfjMFAjIgq/PgGCq9qzwoTRSVNRkR+lNG0lM7wnsncgmB1w==}
+
+  mdn-data@2.27.1:
+    resolution: {integrity: sha512-9Yubnt3e8A0OKwxYSXyhLymGW4sCufcLG6VdiDdUGVkPhpqLxlvP5vl1983gQjJl3tqbrM731mjaZaP68AgosQ==}
 
   meshoptimizer@1.1.1:
     resolution: {integrity: sha512-oRFNWJRDA/WTrVj7NWvqa5HqE1t9MYDj2VaWirQCzCCrAd2GHrqR/sQezCxiWATPNlKTcRaPRHPJwIRoPBAp5g==}
@@ -769,6 +784,15 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
+  '@gm/host@file:vendor/gm-host-0.0.0.tgz':
+    dependencies:
+      '@ogm/contracts': file:vendor/ogm-contracts-0.0.0.tgz
+      '@ogm/iframe-bridge': file:vendor/ogm-iframe-bridge-0.0.0.tgz
+      css-tree: 3.2.1
+      es-module-lexer: 2.3.2
+      parse5: 8.0.1
+      zod: 4.6.7
+
   '@gm/sdk@file:vendor/gm-sdk-0.0.0.tgz(vitest@5.0.5(@types/node@26.6.6)(vite@7.3.7(@types/node@26.6.6)))':
     dependencies:
       '@dimforge/rapier3d-compat': 0.21.0
@@ -944,6 +968,11 @@ snapshots:
 
   chai@6.3.0: {}
 
+  css-tree@3.2.1:
+    dependencies:
+      mdn-data: 2.27.1
+      source-map-js: 1.3.0
+
   entities@8.1.0: {}
 
   es-module-lexer@2.3.2: {}
@@ -1011,6 +1040,8 @@ snapshots:
   magic-string@1.5.3:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
+
+  mdn-data@2.27.1: {}
 
   meshoptimizer@1.1.1: {}
 

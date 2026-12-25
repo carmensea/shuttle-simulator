@@ -7,7 +7,7 @@ import { createGame } from './game.js';
 import { createHud } from './hud.js';
 import { mapping } from './manifest.js';
 import { createScene } from './scene.js';
-import { createGamepadPoller, installStandaloneHost, mountTouchControls } from './standalone.js';
+import { createGamepadPoller, installStandaloneHost } from './standalone.js';
 import type { LevelDesign } from './tuning.js';
 
 declare const __GM_BUILD__: 'draft' | 'test' | 'published';
@@ -20,7 +20,7 @@ async function start() {
   for (const type of ['touchstart', 'touchmove'] as const) {
     document.addEventListener(type, (event) => {
       // Touch events retain their starting target when the finger leaves the control.
-      if (event.target instanceof Element && event.target.closest('#game, #preview-controls button, #drive-joystick')) {
+      if (event.target instanceof Element && event.target.closest('#game, #preview-controls')) {
         event.preventDefault();
       }
     }, { capture: true, passive: false });
@@ -66,16 +66,17 @@ async function start() {
       });
       const sendControlFrame = (source: ActionFrame['source'], actions: ActionFrame['actions'], cancelPending?: boolean) =>
         runtime.acceptHostFrame({ ...frame(source, actions), cancelPending });
-      const disposeTouch = standalone ? mountTouchControls(sendControlFrame) : undefined;
+      if (standalone) {
+        const { mountTouchControls } = await import('./preview-touch.js');
+        runtime.addCleanup(mountTouchControls(runtime.localPlayerIndex, (touchFrame) =>
+          runtime.acceptHostFrame({ ...touchFrame, tick: runtime.clock.tick })));
+      }
       const pollGamepad = createGamepadPoller(sendControlFrame);
       const hud = createHud((action) => {
         runtime.inject(frame('pointer', { [action]: true }));
         if (action === 'restart' || game.state().paused) input.focus();
       });
-      runtime.addCleanup(() => {
-        disposeTouch?.();
-        hud.dispose();
-      });
+      runtime.addCleanup(() => hud.dispose());
 
       const resize = (width: number, height: number, dpr: number) => {
         if (!width || !height) return;

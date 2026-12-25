@@ -18,6 +18,7 @@
   "pnpm": {
     "overrides": {
       "@gm/sdk": "file:vendor/gm-sdk-0.0.0.tgz",
+      "@gm/host": "file:vendor/gm-host-0.0.0.tgz",
       "@ogm/contracts": "file:vendor/ogm-contracts-0.0.0.tgz",
       "@ogm/iframe-bridge": "file:vendor/ogm-iframe-bridge-0.0.0.tgz"
     }
