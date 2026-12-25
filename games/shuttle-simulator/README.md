@@ -19,3 +19,11 @@ You drive from the left-hand driver's seat. Follow the bay signs and slow to a s
 Up cruises at 75% of top speed (about 45 km/h) by default. Down takes priority over Up and Gas and slows the van before backing up. Left and Right steer. Gas accelerates harder and drives forward to top speed on its own. Release Gas while holding Up to ease back to cruise. Brake overrides Up, Down and Gas. It slows the van firmly in either direction and holds it at a stop. You can still steer while moving. Release the driving inputs to coast.
 
 The Open Game Maker editor exposes global sliders for van handling, traffic and Trips. Day length, the request mix, group sizes and hotel pay take effect when a day is created. The default list has two 24-passenger airport groups and three hotel groups of one to three passengers. The hosted game and standalone preview both use Open Game Maker’s floating joystick and hold buttons for Gas and Brake.
+
+## Optional art
+
+From the repository root, run `node scripts/sync-assets.mjs` with the supplied packs unpacked in `assets-library/`. Run it before building or starting Vite. It copies 24 files (1,452,372 bytes, including six licence files) into the ignored `games/shuttle-simulator/public/assets/` directory. Art loads after the game is ready and uses the original stand-ins wherever files are missing.
+
+The sync uses Shuttle Kit’s blue minibus, derived from Kenney’s Car Kit, and Kenney’s Car Kit 3.1, Mini Characters 1.0, City Kit Suburban 2.0 and City Kit Roads 2.1. The benches and streetlights are from Kay Lousberg’s KayKit City Builder Bits 1.0. All six packs are CC0. The bay labels and passenger counts remain text. The front-seat rider is visible at the edge of the widest view. Waiting characters hold their idle pose with reduced motion enabled.
+
+With 14 traffic slots enabled, a Three.js frustum count across the three bay approaches and five target viewports peaked at 108 draw calls and 37,803 triangles. Traffic and building instances share their source meshes’ geometries and materials. The game’s existing render-info hook reports live renderer counts during browser checks.

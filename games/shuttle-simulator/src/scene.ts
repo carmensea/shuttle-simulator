@@ -1,11 +1,14 @@
+import { FIXED_DT } from '@gm/sdk/core';
 import {
-  AmbientLight, BoxGeometry, DirectionalLight, Fog, Group, Mesh, MeshLambertMaterial,
-  PerspectiveCamera, Scene, Vector3,
+  AmbientLight, AnimationMixer, BoxGeometry, DirectionalLight, Fog, Group, Mesh, MeshLambertMaterial,
+  PerspectiveCamera, Scene, SkinnedMesh, Vector3, type Object3D,
 } from 'three';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 import {
   AIRPORT, BOUNDS, EAST, HOTEL, NORTH, PICKUP, ROAD_HALF, SOUTH, buildings, clamp, roads, type Box,
 } from './city.js';
+import { createArtScope, fitBuilding, type LoadModel } from './scene-art.js';
 import { MAX_CARS, trafficPoses, type RunState } from './sim.js';
 import type { Tuning } from './tuning.js';
 
@@ -46,10 +49,9 @@ export function createScene() {
   for (const road of roads) {
     box(scene, road.x, -0.05, road.z, road.width, 0.1, road.depth, 0x30363a);
   }
-  for (const [i, block] of buildings.entries()) {
+  const buildingBoxes = buildings.map((block, i) =>
     box(scene, block.x, block.height / 2, block.z, block.width, block.height, block.depth,
-      [0x787f84, 0x888782, 0x727d82, 0x959c9d][i % 4]!);
-  }
+      [0x787f84, 0x888782, 0x727d82, 0x959c9d][i % 4]!));
   for (const side of [BOUNDS.west, BOUNDS.east]) {
     box(scene, side, 0.45, midZ, 0.7, 0.9, BOUNDS.south - BOUNDS.north, 0x9ba6aa);
   }
@@ -94,9 +96,15 @@ export function createScene() {
 
   const passenger = new Group();
   passenger.position.set(9.8, 0, 47.7);
-  box(passenger, 0, 0.61, 0, 0.47, 1.22, 0.4, 0x657987);
-  box(passenger, 0, 1.39, 0, 0.31, 0.34, 0.31, 0xd1c1a9);
+  const passengerBox = new Group();
+  box(passengerBox, 0, 0.61, 0, 0.47, 1.22, 0.4, 0x657987);
+  box(passengerBox, 0, 1.39, 0, 0.31, 0.34, 0.31, 0xd1c1a9);
+  passenger.add(passengerBox);
+  const idleMixers: AnimationMixer[] = [];
   scene.add(passenger);
+
+  let frontSeat: Object3D | undefined;
+  let seatedRider: Object3D | undefined;
 
   const van = new Group();
   scene.add(van);
@@ -104,15 +112,17 @@ export function createScene() {
   camera.rotation.set(-VIEW_PITCH, Math.PI, 0, 'YXZ');
   van.add(camera);
 
+  const fallbackTrim = new Group();
+  van.add(fallbackTrim);
   const windscreenZ = SHUTTLE.length / 2 - 0.25;
   const cockpitTrim = 0x303940;
   const dashHeight = 1.12;
   const headerHeight = 0.13;
-  box(van, 0, dashHeight - 0.11, windscreenZ - 0.17, SHUTTLE.width, 0.22, 0.52, cockpitTrim);
-  box(van, 0, SHUTTLE.height - headerHeight / 2, windscreenZ, SHUTTLE.width, headerHeight, 0.13, cockpitTrim);
+  box(fallbackTrim, 0, dashHeight - 0.11, windscreenZ - 0.17, SHUTTLE.width, 0.22, 0.52, cockpitTrim);
+  box(fallbackTrim, 0, SHUTTLE.height - headerHeight / 2, windscreenZ, SHUTTLE.width, headerHeight, 0.13, cockpitTrim);
   for (const side of [-1, 1]) {
     const pillarHeight = SHUTTLE.height - headerHeight - dashHeight;
-    box(van, side * (SHUTTLE.width / 2 - 0.04), dashHeight + pillarHeight / 2, windscreenZ,
+    box(fallbackTrim, side * (SHUTTLE.width / 2 - 0.04), dashHeight + pillarHeight / 2, windscreenZ,
       0.08, pillarHeight, 0.13, cockpitTrim);
   }
 
@@ -140,10 +150,116 @@ export function createScene() {
       for (const z of [-0.79, 0.79]) box(group, x, 0.2, z, 0.39, 0.4, 0.46, 0x25282a);
       box(group, x, 0.6, 1.20, 0.21, 0.14, 0.07, 0xb65446);
     }
-    scene.add(group);
     return group;
   }
-  const cars = Array.from({ length: MAX_CARS }, (_, i) => trafficVehicle([0x9b6658, 0x5c7586, 0x818388][i % 3]!));
+  const carBoxes = Array.from({ length: MAX_CARS }, (_, i) => trafficVehicle([0x9b6658, 0x5c7586, 0x818388][i % 3]!));
+  const cars = carBoxes.map((fallback) => {
+    const root = new Group();
+    root.add(fallback);
+    scene.add(root);
+    return { root, wheels: [] as Object3D[] };
+  });
+
+  const art = createArtScope();
+  function attachFrontRider() {
+    if (frontSeat && seatedRider) frontSeat.add(seatedRider);
+  }
+
+  let artLoading: Promise<boolean[]> | undefined;
+  let reduceMotion = () => false;
+  function loadArt(load: LoadModel, prefersReducedMotion = () => false) {
+    reduceMotion = prefersReducedMotion;
+    artLoading ??= Promise.all([
+      art.use(load, 'shuttle-kit/minibus-blue.glb', ({ scene: model }) => {
+        const seat = model.getObjectByName('seat-driver');
+        if (!seat) return false;
+        // The marker is on the cushion. Set the eye above it and slightly behind it.
+        seat.getWorldPosition(camera.position).add(new Vector3(0, 0.685, -0.1));
+        const glass = model.getObjectByName('windscreen');
+        if (glass) glass.visible = false;
+        van.add(model);
+        fallbackTrim.visible = false;
+        // The model has a windscreen surround and seats, but no dashboard or wheel.
+        box(van, 0, 0.965, 1.55, 1.12, 0.11, 0.30, cockpitTrim);
+        wheel.position.set(camera.position.x, 1.04, 1.51);
+        frontSeat = model.getObjectByName('seat-1');
+        attachFrontRider();
+        return true;
+      }),
+      ...['van', 'taxi', 'sedan'].map((name, variant) =>
+        art.use(load, `kenney-car-kit/${name}.glb`, ({ scene: model }) => {
+          for (let i = variant; i < cars.length; i += 3) {
+            const { root, wheels } = cars[i]!;
+            const copy = model.clone();
+            copy.rotateY(Math.PI); // Traffic roots face -Z.
+            copy.traverse((node) => {
+              if (node.name.startsWith('wheel-')) wheels.push(node);
+            });
+            root.add(copy);
+            carBoxes[i]!.visible = false;
+          }
+          return true;
+        })),
+      ...['character-female-b', 'character-male-c'].map((name, index) =>
+        art.use(load, `kenney-mini-characters/${name}.glb`, ({ scene: model, animations }) => {
+          const idle = animations.find((clip) => clip.name === 'idle');
+          if (!idle) return false;
+          model.scale.setScalar(1.5);
+          model.position.z = index * -1.2;
+          model.rotation.y = -Math.PI / 2;
+          passenger.add(model);
+          const mixer = new AnimationMixer(model);
+          mixer.clipAction(idle).play();
+          idleMixers.push(mixer);
+          if (index === 0) {
+            const drive = animations.find((clip) => clip.name === 'drive');
+            if (drive) {
+              // Only the front passenger can enter the forward view, at its far right edge.
+              seatedRider = cloneSkinned(model);
+              seatedRider.name = 'front-rider';
+              seatedRider.position.set(0, 0, 0);
+              seatedRider.rotation.y = 0;
+              seatedRider.visible = false;
+              const seatPose = new AnimationMixer(seatedRider);
+              seatPose.clipAction(drive).play();
+              seatPose.setTime(0);
+              attachFrontRider();
+            }
+          }
+          passengerBox.visible = false;
+          return true;
+        })),
+      ...['building-type-a', 'building-type-g'].map((name, variant) =>
+        art.use(load, `kenney-city-kit-suburban/${name}.glb`, ({ scene: model }) => {
+          for (let i = variant; i < buildings.length; i += 2) {
+            const { x, z, width, height, depth } = buildings[i]!;
+            const copy = model.clone();
+            if (!fitBuilding(copy, width, height, depth)) return false;
+            copy.position.add(new Vector3(x, 0, z));
+            scene.add(copy);
+            buildingBoxes[i]!.visible = false;
+          }
+          return true;
+        })),
+      ...([
+        ['kaykit-city-builder-bits/bench.gltf', 4, 2.8, -0.15, -Math.PI / 2],
+        ['kaykit-city-builder-bits/streetlight.gltf', 4, 5.3, 0, 0],
+        ['kenney-city-kit-roads/road-sign-stop.glb', 4, -3.6, 0, Math.PI / 2],
+      ] as const).map(([path, scale, along, across, rotation]) =>
+        art.use(load, path, ({ scene: model }) => {
+          for (const [anchor, heading] of [[pickupLabel, 0], [airportLabel, Math.PI / 2], [hotelLabel, Math.PI]] as const) {
+            const copy = model.clone();
+            copy.scale.setScalar(scale);
+            copy.rotation.y = rotation + heading;
+            copy.position.set(across, 0, along).applyAxisAngle(new Vector3(0, 1, 0), heading);
+            copy.position.add(new Vector3(anchor.x, 0, anchor.z));
+            scene.add(copy);
+          }
+          return true;
+        })),
+    ]);
+    return artLoading;
+  }
 
   const eyeWorld = new Vector3();
   const projected = new Vector3();
@@ -157,6 +273,7 @@ export function createScene() {
   return {
     scene,
     camera,
+    loadArt,
     resize(width: number, height: number) {
       camera.aspect = width / Math.max(1, height);
       camera.fov = clamp(2 * Math.atan(Math.tan(26.5 * Math.PI / 180) / Math.min(1, camera.aspect)) * 180 / Math.PI, 53, 108);
@@ -168,15 +285,22 @@ export function createScene() {
       van.rotation.y = Math.PI - yaw;
       wheel.rotation.z = state.van.steering * Math.PI / 2;
       const traffic = trafficPoses(state, tuning);
-      for (const [i, mesh] of cars.entries()) {
+      for (const [i, { root, wheels }] of cars.entries()) {
         const car = traffic[i];
-        mesh.visible = !!car;
+        root.visible = !!car;
         if (car) {
-          mesh.position.set(car.x, 0, car.z);
-          mesh.rotation.y = -car.yaw;
+          root.position.set(car.x, 0, car.z);
+          root.rotation.y = -car.yaw;
+          const roll = state.traffic[i]!.progress / 0.3 % (2 * Math.PI);
+          for (const wheel of wheels) wheel.rotation.x = roll;
         }
       }
       passenger.visible = state.phase === 'pickup';
+      if (seatedRider) seatedRider.visible = state.phase === 'dropoff';
+      if (passenger.visible && idleMixers.length) {
+        const idleTime = reduceMotion() ? 0 : state.elapsedTicks * FIXED_DT;
+        for (const mixer of idleMixers) mixer.setTime(idleTime);
+      }
       camera.getWorldPosition(eyeWorld);
       return {
         pickup: passenger.visible ? labelPosition(pickupLabel) : null,
@@ -185,6 +309,17 @@ export function createScene() {
       };
     },
     dispose() {
+      for (const mixer of idleMixers) {
+        mixer.stopAllAction();
+        mixer.uncacheRoot(mixer.getRoot());
+      }
+      // The seated clone's mesh resources belong to the waiting character.
+      seatedRider?.removeFromParent();
+      seatedRider?.traverse((node) => {
+        if (node instanceof SkinnedMesh) node.skeleton.dispose();
+      });
+      art.dispose();
+      scene.clear();
       geometry.dispose();
       for (const material of materials.values()) material.dispose();
     },

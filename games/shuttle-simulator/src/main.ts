@@ -10,6 +10,7 @@ import { createScene } from './scene.js';
 import { createGamepadPoller, installStandaloneHost } from './standalone.js';
 import type { LevelDesign } from './tuning.js';
 
+declare const __SHUTTLE_ART__: boolean;
 declare const __GM_BUILD__: 'draft' | 'test' | 'published';
 
 async function start() {
@@ -123,6 +124,17 @@ async function start() {
       runtime.hooks.ready = true;
       document.documentElement.dataset.bootStage = 'ready';
       if (__GM_BUILD__ !== 'test') runtime.startLiveLoop();
+      if (__SHUTTLE_ART__) {
+        void import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => {
+          const loader = new GLTFLoader();
+          const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+          return view.loadArt((path) => loader.loadAsync(`${import.meta.env.BASE_URL}assets/${path}`), () => reducedMotion.matches);
+        }).then((models) => {
+          document.documentElement.dataset.artModels = String(models.filter(Boolean).length);
+        }).catch(() => {
+          // Drawing can continue with the grey-box scene if the optional art chunk fails.
+        });
+      }
     } catch (error) {
       runtime.dispose();
       throw error;

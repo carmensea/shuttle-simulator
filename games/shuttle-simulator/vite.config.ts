@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gmBuildArtifacts } from '@gm/sdk/vite';
 
@@ -7,6 +8,7 @@ import { manifest } from './src/manifest.js';
 export default defineConfig(({ mode }) => ({
   base: './',
   define: {
+    __SHUTTLE_ART__: existsSync(new URL('./public/assets/', import.meta.url)),
     __GM_BUILD__: JSON.stringify(mode === 'published' ? 'published' : mode === 'test' ? 'test' : 'draft'),
   },
   resolve: {

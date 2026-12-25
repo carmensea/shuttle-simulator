@@ -78,19 +78,20 @@ Checked against aiur-team/open-game-maker, commit bcaa6339, 2026-12-24.
 
 ## Assets
 
-The files are not in the public repo; it only stores their descriptions. They sit on everdred's machine (`assets-local/`).
+The source packs live in the ignored `assets-library/` directory. `node scripts/sync-assets.mjs` stages only the selected files and licence copies under `games/shuttle-simulator/public/assets/`.
 
-| Need | In their library | State |
+| Need | Pack | In use |
 |---|---|---|
-| Shuttle van, traffic, cones | `kenney-car-kit` (van, taxi, police, delivery, SUV, truck) | Free licence per their build script |
-| Roads, signs, lights | `kenney-city-kit-roads` | Same |
-| Hotels, shops, homes | `kenney-city-kit-commercial`, `-suburban`, `-industrial` | Same |
-| Passengers | `kenney-mini-characters` (includes wheelchairs and canes) | Confirm licence file and walk/sit animations |
-| Spilled items, lunch | `kenney-food-kit`, `kenney-furniture-kit` | Confirm licence file |
-| Suitcases, airport terminal, inside of the van | Nothing found | Make simple ones, or adapt a kit |
-| Music and sound | Kenney and Sidetrax packs | Pick by ear later |
+| Player shuttle | Shuttle Kit, derived from Kenney Car Kit (CC0) | Blue minibus, driver’s seat marker and cabin |
+| Traffic | Kenney Car Kit 3.1 (CC0) | Van, taxi and sedan with rolling wheels |
+| Passengers | Kenney Mini Characters 1.0 (CC0) | Two idle characters at pick-up and one front-seat rider in the wide view |
+| Buildings | Kenney City Kit Suburban 2.0 (CC0) | Two house models fitted to the existing collision boxes |
+| Bay road signs | Kenney City Kit Roads 2.1 (CC0) | Stop signs beside the existing bay markers |
+| Bay props | KayKit City Builder Bits 1.0 by Kay Lousberg (CC0) | Streetlights and benches |
+| Road surfaces and lane markings | Game geometry | Existing loop |
+| Spilled items, lunch, suitcases, airport terminal, music and sound | Pending selection | Planned |
 
-Every pack's licence file is read before use. Pack files are never committed.
+Pack licence files were checked before use. Pack files stay outside Git. Asset-free builds use the original stand-ins.
 
 ## Build order
 

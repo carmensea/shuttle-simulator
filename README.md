@@ -2,7 +2,7 @@
 
 Shuttle Simulator is a 3D airport shuttle game about meeting a weekly passenger
 quota while managing customers, fatigue, fuel, and money. In the current build,
-drive five five-minute days around the grey-box loop from the shuttle’s
+drive five five-minute days around the city loop from the shuttle’s
 left-hand driver’s seat. Deliver 200 passengers to the airport in a week to
 earn one $500 payment. Hotel drop-offs pay $15 per passenger. A $450 living
 bill comes out of your cash at the end of each week, after quota pay. Any
@@ -30,3 +30,12 @@ pnpm typecheck
 pnpm test
 pnpm build
 ```
+
+The game starts with simple stand-ins. To add the optional CC0 art, unpack the
+supplied packs into `assets-library/` and run `node scripts/sync-assets.mjs`
+from the repository root before starting Vite or building. The script copies
+the models, dependencies and licences into the ignored
+`games/shuttle-simulator/public/assets/` directory. Restart Vite after the
+first sync so it picks up the art. A clone without those files plays with the
+stand-ins. See the [game README](games/shuttle-simulator/README.md) for pack
+credits and scene measurements.

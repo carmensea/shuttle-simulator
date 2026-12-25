@@ -1,5 +1,8 @@
+import { existsSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import type {} from '@gm/sdk/test';
+
+const hasLocalArt = existsSync(new URL('../public/assets/shuttle-kit/minibus-blue.glb', import.meta.url));
 
 async function boot(page: Page, chooseRide = true) {
   await page.goto('/?build=test');
@@ -194,7 +197,9 @@ for (const viewport of [
 
     test('shows the pick-up label clear of the HUD and lower control area', async ({ page }) => {
       test.setTimeout(90_000);
-      await boot(page);
+      await boot(page, false);
+      if (hasLocalArt) await expect(page.locator('html')).toHaveAttribute('data-art-models', '11', { timeout: 30_000 });
+      await chooseAirport(page);
       const label = page.locator('#pickup-label');
       await expect(label).toBeInViewport({ ratio: 1 });
       const marker = (await label.boundingBox())!;
