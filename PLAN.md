@@ -1,0 +1,101 @@
+# Shuttle Simulator: plan v1
+
+Status: draft, waiting for the owner. Source: the owner's handwritten notes dated 11/11/26 (page 1 and "Level 1", page 3 of 4).
+**Owner's** = from the notes. **Proposed** = our suggestion, open to change. All numbers are first guesses to tune by playing.
+
+## The game in one line
+
+You drive an airport shuttle. Get enough people to the airport each week to meet your quota, without running out of patience, sleep, gas or money.
+
+## Rules from the notes (owner's)
+
+- You work for a shuttle company with a weekly quota of people transported.
+- Only airport drop-offs count. Hotel drop-offs do not count.
+- Someone you take to a hotel may need the airport the next day, and can then start higher on the anger stat.
+- Skills:
+  - Strength: lift bags. Too weak and you drop them.
+  - Charisma: calm customers so things keep moving. If a client goes full red, there is a cooldown before you can leave.
+  - Driving: how well you weave and dodge traffic to reach the airport faster.
+- Exhaustion: you need a certain amount of sleep.
+- Stats: gas, vehicle maintenance (oil change), money.
+- Lunch: nutritious ($$$) or trash ($). Or stop at the grocery store and pack lunch: nutritious and cheaper, but your roommate may eat it.
+
+## Level 1 obstacles (owner's) and how each could play (proposed)
+
+| # | Obstacle | In the game |
+|---|---|---|
+| 1 | Angry clients take forever to get seated | Seating time grows with anger; talk to them to speed it up |
+| 2 | You drop bags because you are not strong enough | Lifting is a short timing bar; heavy bags are harder at low Strength |
+| 3 | Flirting clients, more likely when you are extra strong | A chatty delay; a quick, polite Charisma reply ends it. Highlighted pink in the notes: ask why |
+| 4 | A client drops a bag and everything goes everywhere | Pick up the scattered items against the clock |
+| 5 | A client has a health issue; wait for the EMT | The van is held until the EMT arrives; keep the others calm |
+| 6 | Your companion gets sick; the deductible is $2,500 | A money shock between days: pay now or in instalments |
+| 7 | You can get sick | Slower and weaker for a day; more likely with little sleep and trash lunches |
+| 8 | Lunch: nutritious $$$ or trash $ | Sets your energy for the afternoon |
+
+At most one big event (5, 6 or 7) per day, so a week is never lost to bad luck alone.
+
+## How a day plays (proposed)
+
+1. **Morning:** choose lunch, check gas and oil, see today's requests.
+2. **Pick-up:** load bags, seat people, calm anyone going red.
+3. **Drive:** weave through traffic. Smooth driving keeps people calm; crashes raise anger and cost repairs.
+4. **Drop-off:** airport adds to the quota; hotel pays, and that guest may be back tomorrow.
+5. **Night:** pay bills, train one skill or sleep more, handle the companion and roommate.
+
+The main choice: a hotel trip earns money now but uses time the quota needs. A week is five days. Missing the quota ends the run, with skills partly kept for the next try.
+
+## Look and controls (proposed)
+
+- Chunky low-poly city, camera behind and above the van. One look for the whole game.
+- Phone first: steering stick plus Gas, Brake and Talk. Also keyboard and controller.
+- Accessible from the start (WCAG 2.2 AA where it applies): anger is shown by face and icon as well as colour, text size and reduced motion are respected, timing bars have an easier setting, and no sound-only cues.
+
+## How it works with Open Game Maker
+
+Checked against aiur-team/open-game-maker, commit bcaa6339, 2026-12-24.
+
+- **It already uses Three.js.** Its 3D games run on Three.js 0.186.1 with Rapier physics, through its own SDK. We start from its `templates/game-3d`.
+- **The SDK already covers** follow camera, touch/keyboard/controller input, saves, sound, traffic path-finding, seeded randomness, and tuning sliders in the editor. We write the van handling, traffic, passengers, events and money.
+- **Build it as a native game, not through the external-game adapter.** The adapter gives an empty editor and no scenarios or replays. Native keeps the sliders, which is how the owner can tune the game without code.
+- **Own folder, their layout.** `gm instance init` layout with `games/shuttle-simulator/`, so the game can later move into everdred's private games repo, or run on our own copy of Open Game Maker.
+- **Core packages are not on npm.** Pin one Open Game Maker commit and use packages built from it.
+- **Limits to respect:** about 2 MiB and 300k triangles loaded at the start on phones, no outside network calls while playing, one style family.
+- The rules run as plain data on a fixed clock, separate from the 3D drawing, so a script can play hundreds of weeks to check the balance.
+
+## Assets
+
+The files are not in the public repo; it only stores their descriptions. They sit on everdred's machine (`assets-local/`).
+
+| Need | In their library | State |
+|---|---|---|
+| Shuttle van, traffic, cones | `kenney-car-kit` (van, taxi, police, delivery, SUV, truck) | Free licence per their build script |
+| Roads, signs, lights | `kenney-city-kit-roads` | Same |
+| Hotels, shops, homes | `kenney-city-kit-commercial`, `-suburban`, `-industrial` | Same |
+| Passengers | `kenney-mini-characters` (includes wheelchairs and canes) | Confirm licence file and walk/sit animations |
+| Spilled items, lunch | `kenney-food-kit`, `kenney-furniture-kit` | Confirm licence file |
+| Suitcases, airport terminal, inside of the van | Nothing found | Make simple ones, or adapt a kit |
+| Music and sound | Kenney and Sidetrax packs | Pick by ear later |
+
+Every pack's licence file is read before use. Pack files are never committed.
+
+## Build order
+
+1. **Setup:** scaffold from the 3D template; it runs, tests pass, one Open Game Maker commit pinned.
+2. **Grey-box drive:** plain boxes. Pick up one person, dodge traffic, reach the airport. **Owner plays: is driving fun?** Nothing else starts until yes.
+3. **One full day:** bags, seating, anger, full-red cooldown, airport vs hotel, gas.
+4. **One full week:** quota, money, sleep, lunch, oil, skills, returning guests, saves.
+5. **Level 1 obstacles:** all eight, plus the balance script.
+6. **Look and sound:** real models, HUD, music, phone speed, accessibility checks.
+7. **Private preview** through Open Game Maker's own checks. Publishing is a separate approval.
+
+## Not in version 1
+
+Multiplayer, more cities, van upgrades, voice acting, a story campaign.
+
+## Questions for the owner
+
+1. Why does a returning hotel guest start angrier? Default: they remember how you treated them. A bad ride starts them higher on anger, a good ride lower.
+2. What does the pink highlight on "flirting clients" mean? Default: undecided, so it is built last.
+3. Who is the companion: a pet, a partner, or the player's choice? Default: a pet.
+4. Notes pages 2 and 4 were not shared. Is there more?
