@@ -2,7 +2,7 @@
 
 Run `pnpm dev` from this directory. For a built preview, use `pnpm build` and then `pnpm preview`.
 
-Choose one ride at a time from the morning request list. Stop over the stripes at pick-up, load the luggage and board the group, then follow the painted chevrons or the GPS to the airport or hotel bay. The GPS stays visible on desktop and phone during play. The map turns with the shuttle, shows the route in gold and marks the destination with a diamond. Below it, read the destination, next turn and distance. Screen readers announce a new turn or destination as it comes up. The shift clock starts at 9:00 AM and advances in 15-minute steps to 5:00 PM. Time passes during play, even when the shuttle is stopped. It freezes in menus, including Help. You can keep driving until 5:00 PM after completing the last request. At closing time, unfinished trips earn no drop-off credit. Any tips already earned still count.
+Choose one ride at a time from the morning request list. Stop over the stripes at pick-up, load or leave the bags, and board the group. Follow the painted chevrons or the GPS to the airport or hotel bay. The GPS stays visible on desktop and phone during play. The map turns with the shuttle, shows the route in gold and marks the destination with a diamond. Below it, read the destination, next turn and distance. Screen readers announce a new turn or destination as it comes up. The shift clock starts at 9:00 AM and advances in 15-minute steps to 5:00 PM. Time passes during play, even when the shuttle is stopped. It freezes in menus, including Help. You can keep driving until 5:00 PM after completing the last request. At closing time, unfinished trips earn no drop-off credit. Any tips already earned still count.
 
 A week has five days. The HUD and menus show weekly airport passengers and cash. Take at least 200 passengers to the airport to earn a single $500 payment at the end of day five. Hotel rides pay $15 per passenger at drop-off. Review the day’s trips, tips, crashes and repair costs and choose **Start next day**. After quota pay, the week ends with one $450 living bill. The summary shows the week’s tips, the bill, the amount still owed and your remaining cash. If cash is short, it all goes toward the bill and the unpaid amount carries forward. At the next week’s end, you must cover both the amount carried and the new bill. If you miss the quota or fall short while carrying debt, the run ends and you can choose **Start again**. Otherwise, choose **Start next week** to carry your cash or shortfall forward and reset the passenger count.
 
@@ -43,11 +43,15 @@ The signal-obeying scripted driver delivered 240 airport passengers on each of s
 
 ## Loading luggage
 
-At every pick-up, stop in the bay and press **Get out**. Walk forward and back with Up/Down, W/S, or the joystick. Turn with Left/Right, A/D, or by moving the joystick sideways. Use E, the west face button on a controller (X or □), or tap the button for the current action.
+At each pick-up, stop in the bay. To load bags, press **Get out**. Walk forward and back with Up/Down, W/S, or the joystick. Turn with Left/Right, A/D, or by moving the joystick sideways. Use E, the west face button on a controller (X or □), or tap the button for the current action.
 
 Pick up bags in any order. The diamond follows the nearest waiting bag. **Pick up bag** takes that bag when it’s within reach, and **Load bag** puts it in the rear luggage door. On a phone, tap the action button with a second finger while holding the joystick. If you’re too far away, the HUD shows which way to go and how far.
 
 When all bags are loaded, follow the marker to the driver’s door and press **Get in**. Then press **Pick up passengers**. The van stays parked until everyone is aboard, and the clock keeps running. You can face any direction for luggage and door actions. The proposed reach is 2.5 metres, or 3.75 metres with **Easy luggage reach** in Help.
+
+With bags still unloaded, use F, the north face button on a controller (Y or △), or tap the second pickup button. On foot, **Get in** works anywhere in the kerb area and returns any carried bag to the kerb. From the seat, **Leave bags** starts boarding. You can choose **Get out** again before boarding if you want to finish loading. Either touch button works while you hold the joystick.
+
+Leaving any bags gives up the tip for that stop. The fare and passenger count stay the same.
 
 The proposed defaults are two to four seeded bags per group and a 50% chance of a tip after loading the last bag. A group that tips pays $1–$5 in whole dollars, added to cash once. Day and week summaries include tips.
 

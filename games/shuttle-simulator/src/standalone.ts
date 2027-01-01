@@ -105,6 +105,7 @@ export function createGamepadPoller(send: Send) {
       gas: pressed(0) || pressed(7),
       brake: pressed(6) || pressed(1),
       action: pressed(2),
+      luggageShortcut: pressed(3),
       pause: pressed(9),
     }, !pad);
   };

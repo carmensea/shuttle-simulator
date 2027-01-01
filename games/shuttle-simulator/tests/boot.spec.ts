@@ -386,6 +386,97 @@ test('picks a later bag first and leaves the first bag available', async ({ page
   expect((await snapshot(page)).state.run.loading).toMatchObject({ loadedBags: [last], carriedBag: 0 });
 });
 
+test('leaves the bags and drives away using the keyboard', async ({ page }) => {
+  await boot(page);
+  const shortcut = page.locator('#luggage-shortcut');
+  await expect(shortcut).toBeHidden();
+  await restoreRun(page, (run) => Object.assign(run.van, PICKUP, { speed: 0 }));
+  const action = page.getByRole('button', { name: 'Get out', exact: true });
+  await expect(action).toBeVisible();
+  await expect(shortcut).toHaveAccessibleName('Leave bags');
+  await expect(shortcut).toHaveAttribute('aria-keyshortcuts', 'F');
+  await expect(shortcut).toBeInViewport({ ratio: 1 });
+  await action.focus();
+  await page.keyboard.press('Tab');
+  await expect(shortcut).toBeFocused();
+
+  await page.locator('#game').focus();
+  await page.keyboard.down('KeyF');
+  await advance(page, 34);
+  await page.keyboard.up('KeyF');
+  await expect(shortcut).toBeHidden();
+  await expect(page.getByRole('heading', { name: /Boarding passengers/ })).toBeVisible();
+  await expect(page.locator('#tip-notice')).toHaveText('Bags left behind. No tip for this stop.');
+  await advance(page, 3_200);
+  await page.keyboard.down('ArrowUp');
+  await advance(page, 300);
+  await page.keyboard.up('ArrowUp');
+  const { run } = (await snapshot(page)).state as { run: RunState };
+  expect(run).toMatchObject({ phase: 'dropoff', loading: null, tips: 0 });
+  expect(run.van.speed).toBeGreaterThan(0);
+  await expect(page.locator('#on-board')).toHaveText(`On board ${run.active!.passengers}`);
+  await expect(page.locator('#luggage-status')).toBeEmpty();
+});
+
+test.describe('leaving bags by touch', () => {
+  test.use({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+
+  test('gets in with a second finger and leaves the pickup without loading', async ({ page }) => {
+    await boot(page);
+    await restoreRun(page, (run) => Object.assign(run.van, PICKUP, { speed: 0 }));
+    await page.getByRole('button', { name: 'Get out', exact: true }).tap();
+    await advance(page, 34);
+    const shortcut = page.locator('#luggage-shortcut');
+    await expect(shortcut).toHaveAccessibleName('Get in');
+
+    const joystick = page.locator('[data-stick="direction"]');
+    const resting = (await joystick.boundingBox())!;
+    const stick = { id: 1, x: Math.floor(resting.x + resting.width - 2), y: Math.floor(resting.y + resting.height / 2) };
+    const forward = { ...stick, y: stick.y - 45 };
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [stick] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [forward] });
+    await advance(page, 300);
+
+    await shortcut.evaluate((button) => button.addEventListener('pointerdown', (event) => {
+      if (event instanceof PointerEvent && event.pointerType === 'touch' && !event.isPrimary) {
+        button.setAttribute('data-second-touch', 'true');
+      }
+    }, { once: true }));
+    const box = (await shortcut.boundingBox())!;
+    const ring = (await joystick.boundingBox())!;
+    const action = (await page.locator('#luggage-action').boundingBox())!;
+    expect(ring.x + ring.width).toBeLessThan(Math.min(box.x, action.x));
+    const tap = { id: 2, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [forward, tap] });
+    await expect(shortcut).toHaveAttribute('data-second-touch', 'true');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await advance(page, 34);
+    await expect(shortcut).toHaveAccessibleName('Leave bags');
+    expect((await snapshot(page)).state.run.loading).toMatchObject({ walker: null, loadedBags: [] });
+    await expect(page.getByRole('button', { name: 'Get out', exact: true })).toBeVisible();
+
+    await shortcut.tap();
+    await advance(page, 34);
+    await expect(shortcut).toBeHidden();
+    await expect(page.locator('#tip-notice')).toHaveText('Bags left behind. No tip for this stop.');
+    await advance(page, 3_200);
+    const gas = page.getByRole('button', { name: 'Gas', exact: true });
+    await expect(gas).toBeVisible();
+    const pedal = (await gas.boundingBox())!;
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart', touchPoints: [{ x: pedal.x + pedal.width / 2, y: pedal.y + pedal.height / 2 }],
+    });
+    await advance(page, 300);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const { run } = (await snapshot(page)).state as { run: RunState };
+    expect(run).toMatchObject({ phase: 'dropoff', loading: null, tips: 0 });
+    expect(run.van.speed).toBeGreaterThan(0);
+    await expect(page.locator('#on-board')).toHaveText(`On board ${run.active!.passengers}`);
+    await expect(page.locator('#luggage-status')).toBeEmpty();
+  });
+});
+
 for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 667, height: 375 }]) {
   test.describe(`touch at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
@@ -406,7 +497,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       await expect(page.locator('#preview-controls')).toBeVisible();
     });
 
-    test('fits the Action prompt and changes touch controls for luggage', async ({ page }) => {
+    test('fits both pickup buttons and changes touch controls for luggage', async ({ page }) => {
       test.setTimeout(90_000);
       await boot(page);
       const { tick, state } = await snapshot(page);
@@ -414,14 +505,40 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       await page.evaluate(({ tick, state }) => window.__gm?.restore({ saveSchemaVersion: 1, data: state }, tick), { tick, state });
       await advance(page, 17);
       const action = page.getByRole('button', { name: 'Get out', exact: true });
+      const shortcut = page.locator('#luggage-shortcut');
       const luggage = page.locator('#luggage-status');
-      await expect(action).toBeInViewport({ ratio: 1 });
-      await expect(page.getByRole('region', { name: 'GPS' })).toBeInViewport({ ratio: 1 });
+      const gps = page.getByRole('region', { name: 'GPS' });
+      const checkPickupButtons = async () => {
+        const occupied = [gps, page.locator('#hud'), page.locator('[data-ogm-stick-zone="direction"]'), page.locator('[data-stick="direction"]')];
+        const boxes = await Promise.all(occupied.map((region) => region.boundingBox()));
+        for (const button of [page.locator('#luggage-action'), shortcut]) {
+          await expect(button).toBeInViewport({ ratio: 1 });
+          const box = (await button.boundingBox())!;
+          expect(box.width).toBeGreaterThanOrEqual(44);
+          expect(box.height).toBeGreaterThanOrEqual(44);
+          for (const other of boxes) {
+            expect(other).not.toBeNull();
+            expect(box.x < other!.x + other!.width && other!.x < box.x + box.width &&
+              box.y < other!.y + other!.height && other!.y < box.y + box.height).toBe(false);
+          }
+          boxes.push(box);
+        }
+      };
+      await expect(gps).toBeInViewport({ ratio: 1 });
       await expect(action).toBeEnabled();
+      await expect(shortcut).toHaveAccessibleName('Leave bags');
+      await checkPickupButtons();
+      await page.getByRole('button', { name: 'Pause' }).tap();
+      await advance(page, 34);
+      await expect(shortcut).toBeHidden();
+      await menu(page).getByRole('button', { name: 'Resume' }).tap();
+      await advance(page, 34);
       await expect(luggage).toHaveText(/Bags loaded 0 of [234] · Get out/);
       await action.tap();
       await advance(page, 17);
       await expect(luggage).toHaveText(/Bags loaded 0 of [234] · Pick up bag 1/);
+      await expect(shortcut).toHaveAccessibleName('Get in');
+      await checkPickupButtons();
       await expect(page.getByRole('button', { name: 'Gas', exact: true })).toBeHidden();
       await expect(page.getByRole('button', { name: 'Brake', exact: true })).toBeHidden();
       await expect(page.locator('[data-stick="direction"]')).toBeInViewport();
@@ -437,6 +554,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       await page.evaluate(({ tick, state }) => window.__gm?.restore({ saveSchemaVersion: 1, data: state }, tick), seated);
       await advance(page, 17);
       const board = page.getByRole('button', { name: 'Pick up passengers', exact: true });
+      await expect(shortcut).toBeHidden();
       await expect(board).toBeInViewport({ ratio: 1 });
       const target = (await board.boundingBox())!;
       expect(target.width).toBeGreaterThanOrEqual(44);

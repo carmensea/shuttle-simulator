@@ -4,7 +4,7 @@ import {
   AIRPORT, HOTEL, PICKUP, ROAD_HALF, START, carRadius, clamp, distance, hitsCity, inZone,
   lanePose, lanes, roundaboutSpans, SOUTH, vanRadius, type Lane, type Point,
 } from './city.js';
-import { boardedCount, createLoadingStop, headingTo, luggageGuidance, luggageTarget, PARKED_X, seatPosition, walk, type LoadingStop } from './luggage.js';
+import { boardedCount, createLoadingStop, headingTo, luggageGuidance, luggageShortcutLabel, luggageTarget, PARKED_X, seatPosition, walk, type LoadingStop } from './luggage.js';
 import { ROUNDABOUT, WORK_ZONE, workCones } from './road-layout.js';
 import { lightAt, signalPosition, signals, trafficStops } from './signals.js';
 import { AIRPORT_QUOTA, DEFAULT_DESIGN, WEEK_BONUS, WEEK_DAYS, type Tuning } from './tuning.js';
@@ -22,6 +22,7 @@ export interface DriveInput {
   gas: boolean;
   brake: boolean;
   action?: boolean;
+  luggageShortcut?: boolean;
   stride?: number;
   easierLuggage?: boolean;
 }
@@ -75,6 +76,7 @@ export interface RunState {
   tips: number;
   priorTips: number;
   lastTip: { amount: number; tick: number } | null;
+  bagsLeftTick?: number;
   phase: 'requests' | 'pickup' | 'loading' | 'dropoff' | 'freeDrive' | 'complete';
   durationTicks: number;
   requests: RideRequest[];
@@ -397,6 +399,19 @@ function handleLoading(state: RunState, stop: LoadingStop, input: DriveInput) {
     if (boardedCount(stop, state.elapsedTicks, passengers) === passengers) {
       state.loading = null;
       state.phase = 'dropoff';
+    }
+    return;
+  }
+  if (input.luggageShortcut && luggageShortcutLabel(stop)) {
+    delete stop.reachMiss;
+    if (stop.walker) {
+      stop.carriedBag = null;
+      stop.walker = null;
+    } else {
+      Object.assign(van, { x: PARKED_X, yaw: 0, steering: 0 });
+      stop.tip = 0;
+      stop.boardingTick = state.elapsedTicks;
+      state.bagsLeftTick = state.elapsedTicks;
     }
     return;
   }

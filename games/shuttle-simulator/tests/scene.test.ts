@@ -117,6 +117,43 @@ describe('driver view', () => {
     }
   });
 
+  it('returns a carried bag to the kerb and clears the luggage scene after skipped boarding', () => {
+    const view = createScene();
+    try {
+      const knobs = DEFAULT_DESIGN.globals;
+      const run = createRun(1);
+      const coast = { steer: 0, up: false, down: false, gas: false, brake: false };
+      acceptRequest(run, 0);
+      Object.assign(run.van, PICKUP);
+      stepRun(run, coast, knobs);
+      stepRun(run, { ...coast, action: true }, knobs);
+      Object.assign(run.loading!.walker!, bagPosition(run.van, 0));
+      stepRun(run, { ...coast, action: true }, knobs);
+      const kerbBags = view.scene.getObjectByName('pickup-luggage')!.children;
+      const heldBags = view.camera.getObjectByName('carried-luggage')!.children;
+      const marker = view.scene.getObjectByName('luggage-target')!;
+      const bag = kerbBags[run.loading!.bags[0]!]!;
+      stepRun(run, { ...coast, luggageShortcut: true }, knobs);
+      view.sync(run, knobs);
+      expect(bag.visible).toBe(true);
+      expect(bag.position).toMatchObject(bagPosition(run.van, 0));
+      expect(heldBags.some((item) => item.visible)).toBe(false);
+      expect(marker.visible).toBe(false);
+
+      stepRun(run, { ...coast, luggageShortcut: true }, knobs);
+      view.sync(run, knobs);
+      expect(bag.position).toMatchObject(bagPosition(run.van, 0));
+      for (let i = 0; i < 200; i++) stepRun(run, { ...coast, up: true }, knobs);
+      expect(run.phase).toBe('dropoff');
+      view.sync(run, knobs);
+      expect(kerbBags.some((item) => item.visible)).toBe(false);
+      expect(heldBags.some((item) => item.visible)).toBe(false);
+      expect(marker.visible).toBe(false);
+    } finally {
+      view.dispose();
+    }
+  });
+
   it.each([[320, 568], [667, 375]])('frames animated boarding at %sx%s', (width, height) => {
     const view = createScene();
     try {

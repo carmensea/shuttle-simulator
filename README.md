@@ -21,7 +21,7 @@ and freight yards to the terminal and back. The airport route goes under an
 overpass, through a coned work zone and along a four-lane highway. Follow the
 green Airport signs, yield at the roundabout and take the second exit.
 
-At every pick-up, stop in the bay and select **Get out**. Walk along the kerb
+At each pick-up, stop in the bay. To load bags, select **Get out** and walk along the kerb
 and carry each bag to the rear luggage door. Pick up bags in any order. The diamond
 marks the closest waiting bag, and the HUD gives directions if you’re out of reach.
 Select **Get in**, then
@@ -31,6 +31,13 @@ On a phone you can tap the button while holding the joystick.
 **Easy luggage reach** in Help
 extends the interaction range. The shift clock keeps running while you load,
 and groups sometimes tip $1–$5. Day and week summaries show tips.
+
+To leave the bags, select **Leave bags** from the driver’s seat and wait for
+everyone to board. While on foot with bags still unloaded, select **Get in**
+from anywhere in the kerb area. Any bag in your hands goes back to the kerb.
+Use F, the controller’s north button, or the second pickup button for either
+shortcut. Leaving bags gives up the tip for that stop. The same passengers
+board and the fare stays the same.
 
 Play with arrows or WASD, Shift for Gas and Space to brake. On a standard
 controller, use the D-pad or left stick to drive, the south button or right

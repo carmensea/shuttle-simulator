@@ -97,6 +97,11 @@ export function pickupActionLabel(stop: LoadingStop) {
   return stop.loadedBags.length === stop.bags.length ? 'Get in' : 'Pick up bag';
 }
 
+export function luggageShortcutLabel(stop: LoadingStop) {
+  if (stop.boardingTick !== undefined || stop.loadedBags.length === stop.bags.length) return;
+  return stop.walker ? 'Get in' : 'Leave bags';
+}
+
 export function luggageGuidance(stop: LoadingStop, target: LuggageTarget, easier: boolean) {
   const { walker } = stop;
   if (!walker) return;

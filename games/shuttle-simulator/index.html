@@ -43,6 +43,9 @@
         <button id="luggage-action" type="button" aria-keyshortcuts="E" aria-describedby="luggage-status hint">
           <span id="luggage-action-label">Get out</span> <span class="action-shortcut" aria-hidden="true">E / X or □</span>
         </button>
+        <button id="luggage-shortcut" type="button" aria-keyshortcuts="F" hidden>
+          <span id="luggage-shortcut-label"></span> <span class="action-shortcut" aria-hidden="true">F / Y or △</span>
+        </button>
       </div>
 
       <section id="gps" aria-label="GPS">
@@ -71,12 +74,13 @@
           <h2 id="help-topic" aria-live="polite"></h2>
           <div data-help-page="Trips and directions">
             <p>Choose a ride and follow the painted chevrons or the GPS. The map rotates with the shuttle and shows the route in gold. The diamond marks the destination. Read the next turn and distance below the map.</p>
-            <p>Stop over the bay stripes to pick up or drop off. Load the bags, get in and press Pick up passengers. Wait for everyone to board before driving away. Check the On board count and the mirror. At the terminal, follow the return lane to the city loop.</p>
+            <p>Stop over the bay stripes to pick up or drop off. Load the bags, get in and press Pick up passengers, or select Leave bags from the driver’s seat. Wait for everyone to board before driving away. Check the On board count and the mirror. At the terminal, follow the return lane to the city loop.</p>
           </div>
           <div data-help-page="Loading luggage" hidden>
             <p>Stop at pick-up and select Get out. Walk forward or back with Up/Down, W/S, or the joystick. Turn with Left/Right, A/D, or by moving the joystick sideways.</p>
             <p>The diamond marks the closest waiting bag. Pick up bags in any order and load each one at the rear door. After the last bag, return to the marked driver’s door and select Get in.</p>
             <p>Use E, the controller’s west button (X or □), or tap the action button while walking or standing still. You can face any direction. If you’re too far away, the HUD shows which way to go and how far. Easy luggage reach lets you act from farther away.</p>
+            <p>With bags still waiting, use F, the controller’s north button (Y or △), or the second pickup button. Get in works from anywhere in the kerb area and puts any bag in your hands back at the kerb. From the seat, Leave bags starts boarding and gives up the tip for this stop. You can still choose Get out to finish loading first. Tap either pickup button while holding the touch joystick.</p>
             <div class="run-actions"><button id="luggage-reach" type="button" aria-pressed="false">Easy luggage reach</button></div>
           </div>
           <div data-help-page="Keyboard and controller" hidden>

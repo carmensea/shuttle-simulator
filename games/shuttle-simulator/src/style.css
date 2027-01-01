@@ -220,7 +220,19 @@ main:has(#work-menu[open]) :is(#hud, #gps) { visibility: hidden; }
   bottom: max(1rem, env(safe-area-inset-bottom));
   right: max(1rem, env(safe-area-inset-right));
 }
-#luggage-action { min-height: 48px; }
+#luggage-controls button { min-height: 48px; }
+@media (max-width: 420px) {
+  #luggage-controls:has(#luggage-shortcut:not([hidden])) {
+    /* Clear the ring and fully extended nub even when anchored at the edge of the resting stick. */
+    left: max(200px, calc(50% + 0.42rem));
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+  }
+  #luggage-controls:has(#luggage-shortcut:not([hidden])) button {
+    padding-inline: 0.25rem;
+    font-size: 0.875rem;
+  }
+}
 .action-shortcut { display: block; font-size: 0.75rem; font-weight: 400; }
 @media (pointer: coarse) { .action-shortcut { display: none; } }
 #hint.action-feedback { color: #ffd577; }

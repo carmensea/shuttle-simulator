@@ -22,7 +22,7 @@ async function start() {
   for (const type of ['touchstart', 'touchmove'] as const) {
     document.addEventListener(type, (event) => {
       // Touch events retain their starting target when the finger leaves the control.
-      if (event.target instanceof Element && event.target.closest('#game, #preview-controls, #luggage-action')) {
+      if (event.target instanceof Element && event.target.closest('#game, #preview-controls, #luggage-controls button')) {
         event.preventDefault();
       }
     }, { capture: true, passive: false });
@@ -79,7 +79,7 @@ async function start() {
       const pollGamepad = createGamepadPoller(sendControlFrame);
       const hud = createHud((action) => {
         runtime.inject(frame('pointer', { [action]: true }));
-        if (action === 'action') input.focus();
+        if (action === 'action' || action === 'luggageShortcut') input.focus();
       }, () => input.focus());
       let touchLayout = '';
       runtime.addCleanup(() => hud.dispose());

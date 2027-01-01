@@ -1,7 +1,7 @@
 import { FIXED_DT } from '@gm/sdk/core';
 import { createMenu } from '@gm/sdk/menu';
 
-import { luggageGuidance, luggageTarget, pickupActionLabel, type LoadingStop } from './luggage.js';
+import { luggageGuidance, luggageShortcutLabel, luggageTarget, pickupActionLabel, type LoadingStop } from './luggage.js';
 import { rideActions } from './manifest.js';
 import { routeInstruction, stopNames, type Route } from './navigation.js';
 import { createRouteMap } from './route-map.js';
@@ -10,7 +10,7 @@ import { amountOwed, balance, destinationName, isDriving, onBoard, runEnded, shi
 import { AIRPORT_QUOTA, WEEK_BONUS } from './tuning.js';
 
 type Marker = { x: number; y: number } | null;
-export type Command = 'action' | 'toggleLuggageReach' | 'help' | 'closeHelp' | 'pause' | 'restart' | 'nextDay' | 'restartRun' | 'confirmRestart' | 'cancelRestart' | typeof rideActions[number];
+export type Command = 'action' | 'luggageShortcut' | 'toggleLuggageReach' | 'help' | 'closeHelp' | 'pause' | 'restart' | 'nextDay' | 'restartRun' | 'confirmRestart' | 'cancelRestart' | typeof rideActions[number];
 
 function summary(run: RunState) {
   return `Airport passengers ${run.airportPeople} · Hotel pay $${run.hotelMoney} · Trips ${run.trips} · Crashes ${run.crashes} · Repairs $${run.repairTotal}`;
@@ -38,6 +38,8 @@ export function createHud(command: (action: Command) => void, focusGame: () => v
   const luggageControls = get('luggage-controls');
   const luggageAction = get<HTMLButtonElement>('luggage-action');
   const luggageActionLabel = get('luggage-action-label');
+  const luggageShortcut = get<HTMLButtonElement>('luggage-shortcut');
+  const shortcutLabel = get('luggage-shortcut-label');
   const luggageReach = get<HTMLButtonElement>('luggage-reach');
   const tipNotice = get('tip-notice');
   const speedStat = get('speed-stat');
@@ -64,20 +66,24 @@ export function createHud(command: (action: Command) => void, focusGame: () => v
   const choices = get('menu-choices');
   const rules = get('menu-rules');
 
-  const activateLuggage = () => {
-    if (!luggageControls.hidden) command('action');
-  };
-  luggageAction.addEventListener('pointerdown', (event) => {
-    if (event.pointerType === 'touch') luggageAction.setPointerCapture(event.pointerId);
-  }, { signal: abort.signal });
-  luggageAction.addEventListener('pointerup', (event) => {
-    if (event.pointerType === 'touch' && luggageAction.hasPointerCapture(event.pointerId) &&
-        luggageAction.contains(document.elementFromPoint(event.clientX, event.clientY))) activateLuggage();
-  }, { signal: abort.signal });
-  luggageAction.addEventListener('click', (event) => {
-    // Physical touch activates on release, even when the joystick owns the first finger.
-    if (event.detail === 0 || !(event instanceof PointerEvent) || event.pointerType !== 'touch') activateLuggage();
-  }, { signal: abort.signal });
+  function bindLuggageButton(button: HTMLButtonElement, action: 'action' | 'luggageShortcut') {
+    const activate = () => {
+      if (!luggageControls.hidden && !button.hidden) command(action);
+    };
+    button.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'touch') button.setPointerCapture(event.pointerId);
+    }, { signal: abort.signal });
+    button.addEventListener('pointerup', (event) => {
+      if (event.pointerType === 'touch' && button.hasPointerCapture(event.pointerId) &&
+          button.contains(document.elementFromPoint(event.clientX, event.clientY))) activate();
+    }, { signal: abort.signal });
+    button.addEventListener('click', (event) => {
+      // Physical touch activates on release, even when the joystick owns the first finger.
+      if (event.detail === 0 || !(event instanceof PointerEvent) || event.pointerType !== 'touch') activate();
+    }, { signal: abort.signal });
+  }
+  bindLuggageButton(luggageAction, 'action');
+  bindLuggageButton(luggageShortcut, 'luggageShortcut');
   luggageReach.addEventListener('click', () => command('toggleLuggageReach'), { signal: abort.signal });
   pause.addEventListener('click', () => command('pause'), { signal: abort.signal });
   help.addEventListener('click', () => command('help'), { signal: abort.signal });
@@ -242,6 +248,7 @@ export function createHud(command: (action: Command) => void, focusGame: () => v
       set(goal, `Day ${run.day} · ${stage}`);
       const target = stop && walker && luggageTarget(stop, run.van);
       const label = stop ? pickupActionLabel(stop) : '';
+      const shortcut = stop && luggageShortcutLabel(stop);
       const guidance = stop && target && luggageGuidance(stop, target, easierLuggage);
       const miss = stop?.reachMiss;
       const recentMiss = miss && (run.elapsedTicks - miss.tick) * FIXED_DT < 4 ? miss : undefined;
@@ -251,9 +258,11 @@ export function createHud(command: (action: Command) => void, focusGame: () => v
         announcedMiss = recentMiss;
         luggageAnnouncement.replaceChildren(recentMiss?.message ?? '');
       }
-      const luggageText = stop ? `Bags loaded ${stop.loadedBags.length} of ${stop.bags.length}${boarding ? '' : ` · ${target ? target.label : label}`}` : '';
+      const luggageText = stop && (!boarding || stop.loadedBags.length === stop.bags.length)
+        ? `Bags loaded ${stop.loadedBags.length} of ${stop.bags.length}${boarding ? '' : ` · ${target ? target.label : label}`}` : '';
       set(luggageStatus, luggageText);
       set(luggageActionLabel, label);
+      set(shortcutLabel, shortcut || '');
       luggageReach.setAttribute('aria-pressed', String(easierLuggage));
       speedStat.hidden = !!stop;
       restart.hidden = !!walker;
@@ -278,8 +287,12 @@ export function createHud(command: (action: Command) => void, focusGame: () => v
       pause.disabled = menuOpen;
       help.disabled = menuOpen;
       luggageControls.hidden = menuOpen || !stop || boarding;
+      luggageShortcut.hidden = luggageControls.hidden || !shortcut;
       const tip = run.lastTip;
-      set(tipNotice, !menuOpen && tip && (run.elapsedTicks - tip.tick) * FIXED_DT < 4 ? `Group tipped $${tip.amount}.` : '');
+      const { bagsLeftTick } = run;
+      const leftBags = bagsLeftTick !== undefined && (run.elapsedTicks - bagsLeftTick) * FIXED_DT < 4;
+      const tipText = tip && (run.elapsedTicks - tip.tick) * FIXED_DT < 4 ? `Group tipped $${tip.amount}.` : '';
+      set(tipNotice, menuOpen ? '' : leftBags ? 'Bags left behind. No tip for this stop.' : tipText);
       if (!menuOpen) {
         const instruction = routeInstruction(route);
         const destination = route ? stopNames[route.destination] : '';

@@ -13,6 +13,7 @@ interface GameSave {
   pauseHeld: boolean;
   restartHeld: boolean;
   actionHeld?: boolean;
+  luggageShortcutHeld?: boolean;
   easierLuggage?: boolean;
 }
 
@@ -100,11 +101,14 @@ export function createGame() {
     state: () => state,
     tuning: () => design.globals,
     step(frame?: ActionFrame) {
-      const { direction, up, down, left, right, gas, brake, pause, restart, action } = frame?.actions ?? {};
+      const { direction, up, down, left, right, gas, brake, pause, restart, action, luggageShortcut } = frame?.actions ?? {};
       const restartPressed = restart === true && !state.restartHeld;
       const pausePressed = pause === true && !state.pauseHeld;
       const actionPressed = action === true && !state.actionHeld;
+      const luggageShortcutPressed = luggageShortcut === true && !state.luggageShortcutHeld;
       state.actionHeld = action === true;
+      if (luggageShortcut === true) state.luggageShortcutHeld = true;
+      else delete state.luggageShortcutHeld;
       state.restartHeld = restart === true;
       state.pauseHeld = pause === true;
       if (state.helpOpen) {
@@ -160,6 +164,7 @@ export function createGame() {
         gas: gas === true,
         brake: brake === true,
         action: actionPressed,
+        luggageShortcut: luggageShortcutPressed,
         easierLuggage: state.easierLuggage ?? false,
         stride: up === true || down === true
           ? Number(up === true) - Number(down === true)

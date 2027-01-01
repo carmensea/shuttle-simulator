@@ -760,6 +760,85 @@ describe('luggage and tips', () => {
     for (const stop of stops) expect(new Set(stop.bags).size).toBe(stop.bags.length);
   });
 
+  it('leaves bags from the seat, boards everyone and pays only the normal hotel fare', () => {
+    const run = createRun(1, emptyRoad);
+    acceptRequest(run, 1);
+    const ride = structuredClone(run.active!);
+    Object.assign(run.van, PICKUP);
+    stepRun(run, coast, emptyRoad);
+    run.loading!.tip = 5;
+
+    stepRun(run, { ...up, luggageShortcut: true }, emptyRoad);
+    expect(run.loading).toMatchObject({ walker: null, loadedBags: [], boardingTick: run.elapsedTicks });
+    expect(run.bagsLeftTick).toBe(run.elapsedTicks);
+    expect(run.active).toEqual(ride);
+    expect(onBoard(run)).toBe(0);
+    hold(run, up, 30);
+    expect(run.van.speed).toBe(0);
+    hold(run, coast, 200);
+    expect(run).toMatchObject({ phase: 'dropoff', loading: null, tips: 0, lastTip: null });
+    expect(onBoard(run)).toBe(ride.passengers);
+
+    stepRun(run, up, emptyRoad);
+    expect(run.van.speed).toBeGreaterThan(0);
+    Object.assign(run.van, HOTEL, { speed: 0 });
+    stepRun(run, coast, emptyRoad);
+    expect(run).toMatchObject({ hotelMoney: ride.pay, tips: 0, trips: 1 });
+    expect(balance(run)).toBe(ride.pay);
+  });
+
+  it.each([null, 1])('reseats out of reach with carried bag %s and lets the driver finish loading for a tip', (carriedBag) => {
+    const run = airportRun(1, emptyRoad);
+    Object.assign(run.van, PICKUP);
+    stepRun(run, coast, emptyRoad);
+    stepRun(run, { ...coast, action: true }, emptyRoad);
+    const stop = run.loading!;
+    stop.tip = 4;
+    stop.loadedBags = [0];
+    stop.carriedBag = carriedBag;
+    Object.assign(stop.walker!, { x: 11.5, z: run.van.z - 4.6 });
+    expect(distance(stop.walker!, seatPosition(run.van))).toBeGreaterThan(3.75);
+
+    stepRun(run, { ...coast, luggageShortcut: true }, emptyRoad);
+    expect(stop).toMatchObject({ walker: null, carriedBag: null, loadedBags: [0], tip: 4 });
+    expect(stop.boardingTick).toBeUndefined();
+    expect(run.bagsLeftTick).toBeUndefined();
+    stepRun(run, { ...coast, action: true }, emptyRoad);
+    expect(stop.walker).not.toBeNull();
+    while (stop.loadedBags.length < stop.bags.length) {
+      Object.assign(stop.walker!, luggageTarget(stop, run.van).point);
+      stepRun(run, { ...coast, action: true }, emptyRoad);
+    }
+    stepRun(run, { ...coast, luggageShortcut: true }, emptyRoad);
+    expect(stop.walker).not.toBeNull();
+    expect(stop.boardingTick).toBeUndefined();
+    expect(run).toMatchObject({ tips: 4, lastTip: { amount: 4 } });
+    loadPickup(run);
+    expect(run).toMatchObject({ phase: 'dropoff', tips: 4 });
+  });
+
+  it('requires a new shortcut press after reseating, including after a snapshot restore', async () => {
+    const game = createGame();
+    const host = { rng: new SeededRng(1) } as unknown as HostApi;
+    const instance = await game.module.mount(host, DEFAULT_DESIGN);
+    const step = (actions: ActionFrame['actions']) => game.step({ tick: 0, playerIndex: 0, source: 'gamepad', actions });
+    step({ ride1: true });
+    Object.assign(game.state().run.van, PICKUP);
+    step({});
+    step({ action: true });
+    step({ luggageShortcut: true });
+    const snapshot = instance.net.snapshot();
+    expect(game.state().run.loading?.walker).toBeNull();
+    instance.net.applySnapshot(snapshot);
+
+    for (let i = 0; i < 60; i++) step({ luggageShortcut: true });
+    const run = game.state().run;
+    expect(run.loading?.boardingTick).toBeUndefined();
+    step({});
+    step({ luggageShortcut: true });
+    expect(run.loading?.boardingTick).toBe(run.elapsedTicks);
+  });
+
   it('locks the van, keeps the clock running and bounds the walk beside the van', () => {
     const run = airportRun(1, emptyRoad);
     Object.assign(run.van, PICKUP);
@@ -877,11 +956,14 @@ describe('luggage and tips', () => {
     stepRun(run, { ...coast, action: true }, emptyRoad);
     const saved = instance.serialize();
     const stop = saved.data.run.loading!;
+    expect(saved.data).not.toHaveProperty('luggageShortcutHeld');
     Reflect.deleteProperty(stop, 'loadedBags');
     Reflect.deleteProperty(stop, 'carriedBag');
     Object.assign(stop, { loaded: 1, carrying: true });
     instance.restore(saved);
     expect(game.state().run.loading).toMatchObject({ bags: stop.bags, loadedBags: [0], carriedBag: 1 });
+    game.step({ tick: 0, playerIndex: 0, source: 'keyboard', actions: { luggageShortcut: true } });
+    expect(game.state().run.loading).toMatchObject({ loadedBags: [0], carriedBag: null, walker: null });
   });
 
   it('restores a carried bag, pays once on the last load and resets today’s earnings and bags', async () => {

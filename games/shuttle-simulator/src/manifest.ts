@@ -11,10 +11,10 @@ export const mapping: RigInputMapping = {
     ArrowUp: 'up', KeyW: 'up',
     ArrowDown: 'down', KeyS: 'down',
     ShiftLeft: 'gas', ShiftRight: 'gas',
-    Space: 'brake', KeyE: 'action',
+    Space: 'brake', KeyE: 'action', KeyF: 'luggageShortcut',
     KeyP: 'pause', KeyR: 'restart',
   },
-  gamepad: { direction: 'leftStick', gas: 'south', brake: 'l2', action: 'west', pause: 'start' },
+  gamepad: { direction: 'leftStick', gas: 'south', brake: 'l2', action: 'west', luggageShortcut: 'north', pause: 'start' },
   touch: 'tap',
   pointerLock: false,
 };
@@ -26,7 +26,7 @@ export const manifest: GameManifest = {
   inputs: {
     actions: {
       direction: 'stick', up: 'button', down: 'button', left: 'button', right: 'button',
-      action: 'button', toggleLuggageReach: 'button',
+      action: 'button', luggageShortcut: 'button', toggleLuggageReach: 'button',
       gas: 'button', brake: 'button', pause: 'button', restart: 'button',
       help: 'button', closeHelp: 'button', nextDay: 'button', restartRun: 'button', confirmRestart: 'button', cancelRestart: 'button', menuConfirm: 'button', menuBack: 'button',
       ...Object.fromEntries(rideActions.map((action) => [action, 'button' as const])),
@@ -44,6 +44,8 @@ export const manifest: GameManifest = {
         layout: 'stick',
         stickMode: 'floating',
         stick: 'direction',
+        // Leave space for the floating ring and nub beside the pickup buttons at 320px.
+        stickZone: { width: 0.28, height: 0.5 },
         buttons: [],
       },
       gameplay: {
