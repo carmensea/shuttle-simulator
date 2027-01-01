@@ -1,4 +1,4 @@
-import { AIRPORT, EAST, HOTEL, LANE, PICKUP, SOUTH, airportNorthing, clamp, distance, inZone, lanes, type Point } from './city.js';
+import { AIRPORT, EAST, HOTEL, LANE, PICKUP, SOUTH, airportNorthing, clamp, distance, inZone, lanes, roundaboutPaths, type Point } from './city.js';
 import type { RunState } from './sim.js';
 
 type Stop = 'pickup' | 'hotel' | 'airport';
@@ -9,6 +9,8 @@ const loop = lanes[0];
 const junctions = {
   pickup: { x: LANE, z: PICKUP.z },
   hotel: { x: EAST - LANE, z: HOTEL.z },
+  roundaboutIn: roundaboutPaths[0][0]!,
+  roundaboutOut: roundaboutPaths[0].at(-1)!,
   entrance: { x: 110, z: SOUTH - LANE },
   exit: { x: 42, z: SOUTH - LANE },
   airport: AIRPORT,
@@ -41,11 +43,17 @@ interface Edge {
   from: Junction;
   to: Junction;
   points: readonly Point[];
+  maneuver?: { arrow: string; action: string };
 }
 
 export const roadGraph: readonly Edge[] = [
   { from: 'pickup', to: 'hotel', points: loopSection('pickup', 'hotel') },
-  { from: 'hotel', to: 'entrance', points: loopSection('hotel', 'entrance') },
+  { from: 'hotel', to: 'roundaboutIn', points: loopSection('hotel', 'roundaboutIn') },
+  {
+    from: 'roundaboutIn', to: 'roundaboutOut', points: roundaboutPaths[0],
+    maneuver: { arrow: '↶', action: 'At the roundabout, take the second exit' },
+  },
+  { from: 'roundaboutOut', to: 'entrance', points: loopSection('roundaboutOut', 'entrance') },
   { from: 'entrance', to: 'exit', points: loopSection('entrance', 'exit') },
   { from: 'exit', to: 'pickup', points: loopSection('exit', 'pickup') },
   { from: 'entrance', to: 'airport', points: [
@@ -85,6 +93,12 @@ function shortestPaths(destination: Stop) {
   return onward;
 }
 
+const maneuvers = new Map(roadGraph.flatMap(({ points, maneuver }) => {
+  if (!maneuver) return [];
+  const turnAt = points.at(-1)!;
+  return points.slice(0, -1).map((point) => [point, { ...maneuver, turnAt }] as const);
+}));
+
 const paths = { pickup: shortestPaths('pickup'), hotel: shortestPaths('hotel'), airport: shortestPaths('airport') };
 
 export function currentRoute({ van, phase, active }: RunState) {
@@ -123,7 +137,7 @@ function yawDelta(from: number, to: number) {
   return Math.atan2(Math.sin(to - from), Math.cos(to - from));
 }
 
-export function routeInstruction(route: Route) {
+export function routeInstruction(route: Route): { arrow: string; action: string; distance: string; turnAt?: Point } {
   if (!route) return { arrow: '↑', action: 'No active route', distance: '' };
   if (route.inBay) return { arrow: '◆', action: 'Hold Brake to stop', distance: '' };
 
@@ -138,6 +152,8 @@ export function routeInstruction(route: Route) {
     if (length < 0.001) continue;
     const yaw = segmentYaw(a, b);
     initialYaw ??= yaw;
+    const maneuver = maneuvers.get(b);
+    if (maneuver) return { ...maneuver, distance: metres < 5 ? 'now' : `in ${rounded(metres)} m` };
     const turn = yawDelta(initialYaw, yaw);
     if (Math.abs(turn) > Math.PI / 30) bendStart ??= metres;
     if (Math.abs(turn) >= Math.PI / 6) {

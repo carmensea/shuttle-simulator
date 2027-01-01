@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,7 +21,14 @@ const packs = [
   kenney('kenney-car-kit', '3.1', ['van.glb', 'taxi.glb', 'sedan.glb']),
   kenney('kenney-mini-characters', '1.0', ['character-female-b.glb', 'character-male-c.glb']),
   kenney('kenney-road-block-kit', '2.0', ['grass-road.glb', 'grass-road-corner.glb']),
-  kenney('kenney-city-kit-roads', '2.1', ['road-sign-stop.glb']),
+  {
+    ...kenney('kenney-city-kit-roads', '2.1', [
+      'road-sign-stop.glb', 'road-roundabout.glb', 'sign-highway-wide.glb',
+      'bridge-pillar-wide.glb', 'construction-barrier.glb', 'construction-cone.glb',
+    ]),
+    source: 'city-set/kenney-city-kit-roads/2.1/extracted',
+    alternateLicense: 'start-here/kenney-city-kit-roads/2.1/extracted/License.txt',
+  },
   {
     name: 'kaykit-city-builder-bits', source: 'start-here/kaykit-city-builder-bits/1.0/extracted',
     folder: 'Assets/gltf', models: ['streetlight.gltf', 'bench.gltf'],
@@ -35,7 +42,7 @@ function copyPlan(source, destination) {
   return { source, destination: join(output, destination), data: readFileSync(source) };
 }
 
-const files = packs.flatMap(({ name, source, folder, models, companions, license = 'License.txt' }) => {
+const files = packs.flatMap(({ name, source, folder, models, companions, license = 'License.txt', alternateLicense }) => {
   const base = join(library, source);
   const assets = models.map((model) => {
     const file = copyPlan(join(base, folder, model), join(name, model));
@@ -48,10 +55,12 @@ const files = packs.flatMap(({ name, source, folder, models, companions, license
     }
     return file;
   });
+  const licencePath = join(base, license);
+  const licenceSource = alternateLicense && !existsSync(licencePath) ? join(library, alternateLicense) : licencePath;
   return [
     ...assets,
     ...companions.map((file) => copyPlan(join(base, folder, file), join(name, file))),
-    copyPlan(join(base, license), join(name, 'License.txt')),
+    copyPlan(licenceSource, join(name, 'License.txt')),
   ];
 });
 

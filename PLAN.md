@@ -86,7 +86,7 @@ The source packs live in the ignored `assets-library/` directory. `node scripts/
 | Traffic | Kenney Car Kit 3.1 (CC0) | Van, taxi and sedan with rolling wheels |
 | Passengers | Kenney Mini Characters 1.0 (CC0) and game geometry | The full waiting group, including two optional characters with idle and walk animation |
 | Airport district | Game geometry | Warehouses, loading docks, hangars, containers, tanks, chain-link fences, trucks and aircraft |
-| Bay road signs | Kenney City Kit Roads 2.1 (CC0) | Stop signs beside the existing bay markers |
+| Road features | Kenney City Kit Roads 2.1 (CC0) | Bay stop signs, roundabout, highway gantries, bridge pillars, construction barriers and cones |
 | Bay props | KayKit City Builder Bits 1.0 by Kay Lousberg (CC0) | Streetlights and benches |
 | Road surfaces | Kenney Road Block Kit 2.0 (CC0) | Grass and sidewalk straight and corner tiles, with lane dashes and stop lines in game geometry |
 | Airport terminal | Game geometry | Terminal, control tower and sign |
@@ -107,7 +107,7 @@ Pack licence files were checked before use. Pack files stay outside Git. Asset-f
 ## Step 3, piece 1 · Trips
 
 - **Owner’s:** “i don't want the time to be 5mins. it's like in animal crossing or other games where there's a shift 9-5 but not by the minute. time just passes”. Pick the next ride from a short list, one at a time. Only airport drop-offs count people. Hotel drop-offs pay money.
-- **Proposed:** Display 9:00 AM through 5:00 PM in 15-game-minute steps, with a tunable default shift of 500 real seconds. The clock stops in menus and pause. Screen readers can read the clock on demand.
+- **Proposed:** Display 9:00 AM through 5:00 PM in 15-game-minute steps, with a tunable default shift of 520 real seconds. The clock stops in menus and pause. Screen readers can read the clock on demand.
 - **Proposed:** Share one pick-up bay. The van stays at the last drop-off between rides. Use the clockwise city loop for pick-up and hotel. Take the airport access road to the terminal and the return lane back to the loop.
 - The shift ends at 5:00 PM. An unfinished ride earns no drop-off credit. A tip earned when loading is complete still counts. After the final ride, keep driving until closing time. Review airport passengers, hotel pay, trips, crashes and repair costs, then start another day.
 
@@ -123,8 +123,8 @@ Pack licence files were checked before use. Pack files stay outside Git. Asset-f
 
 - **Owner’s:** Five days, 200 airport passengers, one $500 lump-sum payment at the end of a successful week, with money carried forward. Missing the quota ends the run.
 - **Proposed:** Offer four airport groups of 12 and one hotel group of one to three, seeded by day. Twenty airport rides yield 240 passengers, a 20% margin. Seventeen rides yield 204 and sixteen yield 192. Default traffic speed is 9.5 m/s.
-- **Measured with luggage loading, boarding and the 500-second shift:** The airport-first scripted driver delivered 240 passengers on seeds 1, 2, 4 and 5, and 204 on seed 3 after a crash stalled its route. All five met the quota with zero red-light tickets. On seed 1 it also completed three hotel rides for $75. Taking a hotel first on day one yielded 228 airport passengers and four hotel rides for $120. Taking the hotel first every day yielded 216 airport passengers. A slower hotel-first driver missed the quota when it spent another 22 seconds at each loading stop.
-- **Measured trip times on seed 1:** The first three strategies took 74–107 seconds from shift start to the airport, 80–125 seconds airport to airport, 48–68 seconds from shift start to the hotel, 60–70 seconds airport to hotel, and 109–155 seconds hotel to airport. These times include the drive to pick-up, walking, loading, boarding and waiting at lights.
+- **Measured with luggage, boarding and the 520-second shift:** The airport-first scripted driver delivered 240 passengers on each of seeds 1–5 with zero crashes and zero red-light tickets. On seed 1 it also completed three hotel rides for $75. Taking a hotel first on day one yielded 228 airport passengers and four hotel rides. Taking the hotel first every day yielded 216 airport passengers. Adding 22 seconds to each loading stop in the hotel-first strategy missed the quota.
+- **Measured trip times on seed 1:** The first three strategies took 79–108 seconds from shift start to the airport, 84–125 seconds airport to airport, 49–68 seconds from shift start to the hotel, 64–70 seconds airport to hotel, and 118–158 seconds hotel to airport. The timing includes the drive to pick-up, walking, loading, boarding and waiting at lights.
 
 ## Step 4, piece 2 · Weekly living bill
 
@@ -150,7 +150,14 @@ Pack licence files were checked before use. Pack files stay outside Git. Asset-f
 - **Proposed boarding:** After the driver loads the bags and gets in, **Pick up passengers** starts boarding. The same Action input handles the whole pickup. The group enters through the side door, the count rises and then the van can leave. The proposed animation gives a rider 1.4 seconds to walk and step inside, with a 0.14-second gap between starts.
 - **Proposed GPS:** Use a heading-up map centred on the van, with the route, destination, next-turn arrow and equivalent text. Show it throughout active play, including pickup and compact phone layouts. Round the proposed distance display to five metres and announce maneuver changes.
 - **Proposed scenery:** Use muted industrial geometry throughout the airport district in both preview builds. Keep optional art for the shuttle, characters, traffic, road tiles and bay props. The industrial geometry and optional art are the current preview assets.
-- **Measured scene budget:** With 14 traffic slots across five viewports, the Three.js frustum estimates reached 123 draw calls and 27,254 triangles with geometry only, and 99 draw calls and 42,476 triangles with optional art. At 320 × 568 the respective counts were 95 / 26,960 and 84 / 39,938. At 667 × 375 they were 112 / 27,122 and 91 / 41,163. The mirror draws in the original scene pass.
+
+## Road diversity
+
+- **Owner’s:** “can we diversify the roads?” The owner approved a highway stretch to the airport with overhead signs, a roundabout, an overpass and a construction zone using the free kit. The realism pass is deferred.
+- **Proposed layout:** Put all four on the pick-up-to-airport route. The north stretch has two lanes in each direction and green overhead Airport signs. At the south roundabout, entering traffic yields to vehicles already circling. The airport route takes the second exit. The west stretch passes underneath an overpass with 5 metres of clearance. The shuttle stays at ground level.
+- **Proposed work zone:** A warning sign leads to a clear width of about 4.7 metres for the 1.65-metre minibus. The cones topple without a charge. Impacts with barriers or bridge pillars use the existing proposed $20 repair charge. Signals keep their existing cycle and the shuttle keeps its existing speed settings.
+- **Proposed save migration:** Keep earlier progress and restart the current day if an older save would place the shuttle off the new roads.
+- **Measured scene budget:** Across five viewports with 14 traffic slots, the Three.js frustum estimates peaked at 119 draw calls and 28,114 triangles with geometry only, and 105 draw calls and 43,650 triangles with optional art. At 320 × 568 the respective counts were 92 / 27,982 and 88 / 40,852. At 667 × 375 they were 108 / 28,102 and 97 / 42,025. The mirror draws in the original scene pass. Synced art totals 1,446,425 bytes including licences.
 
 ## Not in version 1
 

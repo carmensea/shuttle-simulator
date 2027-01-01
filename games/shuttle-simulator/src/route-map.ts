@@ -1,4 +1,5 @@
-import type { Point } from './city.js';
+import { NORTH, SOUTH, type Point } from './city.js';
+import { HIGHWAY, OVERPASS, ROUNDABOUT, ROUNDABOUT_HALF, WORK_ZONE } from './road-layout.js';
 import { roadGraph, stopLocations, type Route } from './navigation.js';
 import type { Van } from './sim.js';
 
@@ -33,8 +34,29 @@ export function createRouteMap(canvas: HTMLCanvasElement) {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.strokeStyle = '#9c968b';
+    ctx.lineCap = 'butt';
+    ctx.lineWidth = HIGHWAY.width * scale;
+    line([{ x: HIGHWAY.from, z: NORTH }, { x: HIGHWAY.to, z: NORTH }]);
+    ctx.lineCap = 'round';
     ctx.lineWidth = 12;
     for (const edge of roadGraph) line(edge.points);
+    line(Array.from({ length: 49 }, (_, i) => ({
+      x: ROUNDABOUT.x + ROUNDABOUT.radius * Math.cos(i * Math.PI / 24),
+      z: SOUTH + ROUNDABOUT.radius * Math.sin(i * Math.PI / 24),
+    })));
+    for (const side of [-1, 1]) line([
+      { x: ROUNDABOUT.x, z: SOUTH + side * ROUNDABOUT.radius },
+      { x: ROUNDABOUT.x, z: SOUTH + side * (ROUNDABOUT_HALF + 3) },
+    ]);
+    ctx.save();
+    ctx.strokeStyle = '#d6ccb8';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'butt';
+    ctx.setLineDash([4, 3]);
+    line([{ x: -14, z: OVERPASS.z }, { x: 14, z: OVERPASS.z }]);
+    line([{ x: 7, z: WORK_ZONE.from }, { x: 7, z: WORK_ZONE.to }]);
+    ctx.restore();
+
     if (route) {
       ctx.strokeStyle = '#ffd577';
       ctx.lineWidth = 6;

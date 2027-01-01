@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { FIXED_DT } from '@gm/sdk/core';
 import { expect, test, type Page } from '@playwright/test';
 import type {} from '@gm/sdk/test';
-import { distance, inZone, PICKUP, type Point } from '../src/city.js';
+import { distance, inZone, PICKUP, roadViews, type Point } from '../src/city.js';
 import { bagPosition, headingTo, luggageTarget, seatPosition } from '../src/luggage.js';
 import type { RunState } from '../src/sim.js';
 import { DEFAULT_DESIGN } from '../src/tuning.js';
@@ -14,7 +14,10 @@ const hasLocalArt = existsSync(new URL('../public/assets/kenney-car-kit/van.glb'
 
 async function waitForArt(page: Page) {
   if (!hasLocalArt) return;
-  const modelCount = (hasRoadArt ? 10 : 8) + Number(hasShuttleArt);
+  const roadFeatures = ['road-roundabout', 'sign-highway-wide', 'bridge-pillar-wide', 'construction-barrier', 'construction-cone'];
+  const featureCount = roadFeatures.filter((name) =>
+    existsSync(new URL(`../public/assets/kenney-city-kit-roads/${name}.glb`, import.meta.url))).length;
+  const modelCount = (hasRoadArt ? 10 : 8) + Number(hasShuttleArt) + featureCount;
   await expect(page.locator('html')).toHaveAttribute('data-art-models', String(modelCount), { timeout: 30_000 });
 }
 
@@ -525,6 +528,17 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }
       await page.keyboard.up('ArrowUp');
       await expect(gps.locator('#gps-text')).not.toHaveText('Continue straight for 40 m');
       await expect(live).toHaveText(first!);
+
+      await restoreRun(page, (run) => {
+        run.phase = 'dropoff';
+        Object.assign(run.van, roadViews.roundabout, { speed: 0 });
+      });
+      await expect(gps.getByRole('img')).toHaveAccessibleDescription(/second exit/);
+      await expect(gps).toBeInViewport({ ratio: 1 });
+      const roundaboutBox = (await gps.boundingBox())!;
+      expect(roundaboutBox.y + roundaboutBox.height).toBeLessThan(viewport.height / 2);
+      const instruction = gps.locator('#gps-text');
+      expect(await instruction.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     });
 
     test('fits the controls and supports floating drag, Gas, Brake and release', async ({ page }) => {
@@ -837,4 +851,22 @@ test('shows weekly progress and confirms a separate run reset', async ({ page })
   await advance(page, 17);
   await expect(requests(page)).toBeVisible();
   await expect(menu(page).locator('#menu-progress')).toHaveText('Week 1 · Airport passengers this week: 0 of 200 · $0 · On board 0');
+});
+
+test('captures all four road types from the driver’s seat', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await boot(page);
+  await waitForArt(page);
+  for (const [name, pose] of Object.entries(roadViews)) {
+    await restoreRun(page, (run) => {
+      run.phase = 'dropoff';
+      Object.assign(run.van, pose, { speed: 0 });
+    });
+    expect((await snapshot(page)).state.run.van).toMatchObject(pose);
+    await expect(page.getByRole('img', { name: 'Route map' })).toHaveAccessibleDescription(/Airport/);
+    if (name === 'roundabout') {
+      await expect(page.locator('#gps-text')).toContainText('At the roundabout, take the second exit');
+    }
+    await page.screenshot({ path: join(testInfo.project.outputDir, `road-${name}.png`) });
+  }
 });

@@ -1,6 +1,6 @@
 import { FIXED_DT } from '@gm/sdk/core';
 import {
-  AmbientLight, AnimationMixer, type AnimationAction, BoxGeometry, CanvasTexture, DirectionalLight, Fog, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  AmbientLight, AnimationMixer, type AnimationAction, BoxGeometry, CanvasTexture, Color, DirectionalLight, Fog, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   PerspectiveCamera, PlaneGeometry, Scene, SRGBColorSpace, Vector3, type Object3D,
 } from 'three';
 
@@ -11,6 +11,8 @@ import { bagPosition, bagStyles, boardingProgress, headingTo, luggageTarget, SHU
 import { createIndustrialDistrict } from './industrial.js';
 import { createMirror } from './mirror.js';
 import { currentRoute, type Route } from './navigation.js';
+import { createRoadFeatures, neutralizeBlueTexels } from './road-features.js';
+import { ROUNDABOUT, ROUNDABOUT_HALF } from './road-layout.js';
 import { createRoadGuide } from './route-art.js';
 import { createArtScope, type LoadModel } from './scene-art.js';
 import { lightAt, signals } from './signals.js';
@@ -63,19 +65,29 @@ export function createScene(prefersReducedMotion = () => false) {
   roadArt.name = 'road-tiles';
   roadArt.visible = false;
   scene.add(roadArt);
-  for (const road of roads) {
-    box(fallbackRoads, road.x, -0.05, road.z, road.width, 0.1, road.depth, 0x30363a);
-    const vertical = road.depth > road.width;
-    for (const side of [-1, 1]) {
+  const fallbackMaterial = new MeshLambertMaterial();
+  const pavement = new InstancedMesh(geometry, fallbackMaterial, roads.length * 3);
+  const transform = new Matrix4();
+  const roadTint = new Color(0x343434);
+  const edgeTint = new Color(0xa7a49b);
+  roads.forEach(({ x, z, width, depth }, index) => {
+    pavement.setMatrixAt(index, transform.makeScale(width, 0.1, depth).setPosition(x, -0.05, z));
+    pavement.setColorAt(index, roadTint);
+    const vertical = depth > width;
+    for (const [edge, side] of [-1, 1].entries()) {
       const offset = side * (ROAD_HALF - 0.35);
-      box(fallbackRoads, road.x + (vertical ? offset : 0), 0.012, road.z + (vertical ? 0 : offset),
-        vertical ? 0.13 : EAST - 2 * ROAD_HALF, 0.01, vertical ? SOUTH - NORTH - 2 * ROAD_HALF : 0.13, 0xa7b1b1);
+      const stripe = roads.length + 2 * index + edge;
+      pavement.setMatrixAt(stripe, transform.makeScale(vertical ? 0.13 : width - 15, 0.01, vertical ? depth : 0.13)
+        .setPosition(x + (vertical ? offset : 0), 0.012, z + (vertical ? 0 : offset)));
+      pavement.setColorAt(stripe, edgeTint);
     }
-  }
+  });
+  fallbackRoads.add(pavement);
+  const features = createRoadFeatures(geometry);
+  scene.add(features.group);
   // The access pavement crosses the kit sidewalk at both mouths.
   const airportPavementMaterial = new MeshLambertMaterial({ color: 0x343432 });
   const airportPavement = new InstancedMesh(geometry, airportPavementMaterial, airportRoads.length);
-  const transform = new Matrix4();
   airportRoads.forEach(({ x, z, width, depth }, index) => {
     airportPavement.setMatrixAt(index, transform.makeScale(width, 0.1, depth).setPosition(x, -0.023, z));
   });
@@ -126,9 +138,10 @@ export function createScene(prefersReducedMotion = () => false) {
 
   const roadPaint = new MeshLambertMaterial({ color: 0xe9ddbd });
   const stripeCount = Math.round(centreLine.length / 8);
-  const stripe = new InstancedMesh(geometry, roadPaint, stripeCount);
-  for (let i = 0; i < stripeCount; i++) {
-    const { x, z, yaw } = pathPose(centreLine, i * centreLine.length / stripeCount);
+  const stripePoses = Array.from({ length: stripeCount }, (_, i) => pathPose(centreLine, i * centreLine.length / stripeCount))
+    .filter(({ x, z }) => z < SOUTH - ROAD_HALF || Math.abs(x - ROUNDABOUT.x) > ROUNDABOUT_HALF + 2);
+  const stripe = new InstancedMesh(geometry, roadPaint, stripePoses.length);
+  for (const [i, { x, z, yaw }] of stripePoses.entries()) {
     stripe.setMatrixAt(i, transform.makeRotationY(-yaw)
       .scale(new Vector3(0.14, 0.01, 3.5)).setPosition(x, 0.008, z));
   }
@@ -314,7 +327,7 @@ export function createScene(prefersReducedMotion = () => false) {
   function trafficVehicle(color: number) {
     const group = new Group();
     box(group, 0, 0.48, 0, 1.7, 0.63, 2.37, color);
-    box(group, 0, 0.99, 0.13, 1.56, 0.5, 1.25, 0x465864);
+    box(group, 0, 0.99, 0.13, 1.56, 0.5, 1.25, 0x53534f);
     box(group, 0, 1.27, 0.13, 1.6, 0.12, 1.28, color);
     for (const x of [-0.67, 0.67]) {
       for (const z of [-0.79, 0.79]) box(group, x, 0.2, z, 0.39, 0.4, 0.46, 0x25282a);
@@ -322,7 +335,7 @@ export function createScene(prefersReducedMotion = () => false) {
     }
     return group;
   }
-  const carBoxes = Array.from({ length: MAX_CARS }, (_, i) => trafficVehicle([0x9b6658, 0x5c7586, 0x818388][i % 3]!));
+  const carBoxes = Array.from({ length: MAX_CARS }, (_, i) => trafficVehicle([0x9b6658, 0x797a73, 0x818388][i % 3]!));
   const cars = carBoxes.map((fallback) => {
     const root = new Group();
     root.add(fallback);
@@ -357,6 +370,9 @@ export function createScene(prefersReducedMotion = () => false) {
       }),
       ...['van', 'taxi', 'sedan'].map((name, variant) =>
         art.use(load, `kenney-car-kit/${name}.glb`, ({ scene: model }) => {
+          model.traverse((node) => {
+            if (node instanceof Mesh) for (const material of [node.material].flat()) neutralizeBlueTexels(material);
+          });
           for (let i = variant; i < cars.length; i += 3) {
             const { root, wheels } = cars[i]!;
             const copy = model.clone();
@@ -374,6 +390,9 @@ export function createScene(prefersReducedMotion = () => false) {
           const idle = animations.find((clip) => clip.name === 'idle');
           const walk = animations.find((clip) => clip.name === 'walk');
           if (!idle || !walk) return false;
+          model.traverse((node) => {
+            if (node instanceof Mesh) for (const material of [node.material].flat()) neutralizeBlueTexels(material);
+          });
           model.scale.setScalar(1.5);
           const person = people[index]!;
           person.root.add(model);
@@ -385,20 +404,12 @@ export function createScene(prefersReducedMotion = () => false) {
         art.use(load, `kenney-road-block-kit/${name}.glb`, ({ scene: model }) => {
           const [mesh] = model.children;
           if (!(mesh instanceof Mesh)) return false;
-          // The pack's asphalt is navy; the owner wants no blue in view, so draw bluish texels as neutral grey.
-          for (const material of [mesh.material].flat()) {
-            material.onBeforeCompile = (shader: { fragmentShader: string }) => {
-              shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-                if (diffuseColor.b > diffuseColor.r * 1.2 && diffuseColor.b > diffuseColor.g * 1.15) {
-                  diffuseColor.rgb = vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
-                }`);
-            };
-          }
+          for (const material of [mesh.material].flat()) neutralizeBlueTexels(material);
           const instances = new InstancedMesh(mesh.geometry, mesh.material, tiles.length);
           instances.name = name;
-          tiles.forEach(({ x, z, yaw }, i) => {
+          tiles.forEach(({ x, z, yaw, length }, i) => {
             instances.setMatrixAt(i, transform.makeRotationY(yaw)
-              .scale(new Vector3(TILE_SIZE, tileHeightScale, TILE_SIZE)).setPosition(x, -asphaltHeight, z));
+              .scale(new Vector3(TILE_SIZE, tileHeightScale, length)).setPosition(x, -asphaltHeight, z));
           });
           roadArt.add(instances);
           return true;
@@ -419,10 +430,12 @@ export function createScene(prefersReducedMotion = () => false) {
           }
           return true;
         })),
+      ...features.load(load, art),
     ]).then((installed) => {
       if (roadArt.children.length === Object.keys(roadTiles).length) {
         fallbackRoads.visible = false;
         roadArt.visible = true;
+        features.useRoadBlockArt();
         ground.material = new MeshLambertMaterial({ color: 0x72934c });
       }
       return installed;
@@ -507,6 +520,7 @@ export function createScene(prefersReducedMotion = () => false) {
         }
         heldBags[style]!.visible = !!walker && index === stop?.carriedBag;
       }
+      features.syncCones(state.toppledCones ?? 0);
       const traffic = trafficPoses(state, tuning);
       for (const [i, { root, wheels }] of cars.entries()) {
         const car = traffic[i];
@@ -588,6 +602,9 @@ export function createScene(prefersReducedMotion = () => false) {
         if (art) art.mixer.uncacheRoot(art.mixer.getRoot());
       }
       district.dispose();
+      features.dispose();
+      pavement.dispose();
+      fallbackMaterial.dispose();
       airportPavement.dispose();
       airportPavementMaterial.dispose();
       passengerInstances.dispose();

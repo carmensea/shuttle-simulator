@@ -1,7 +1,8 @@
 import type { ActionFrame, GameModule } from '@ogm/contracts';
 
+import { migrateTrafficProgress, onRoad } from './city.js';
 import { manifest, rideActions } from './manifest.js';
-import { acceptRequest, advanceDay, createRun, isDriving, restartDay, settleWeek, stepRun, weekOutcome, type RunState } from './sim.js';
+import { acceptRequest, advanceDay, createRun, isDriving, restartDay, ROAD_LAYOUT_VERSION, settleWeek, stepRun, weekOutcome, type RunState } from './sim.js';
 import { controls, DEFAULT_DESIGN, levelDesignSchema, type LevelDesign } from './tuning.js';
 
 interface GameSave {
@@ -25,6 +26,7 @@ export function createGame() {
 
   function restore(data: GameSave) {
     state = structuredClone(data);
+    const legacyRoads = state.run.roadLayoutVersion === undefined;
     if (state.run.week === undefined) {
       state.run = { ...createRun(state.run.seed, design.globals, state.run.day), ...state.run, week: 1 };
     }
@@ -50,6 +52,13 @@ export function createGame() {
     state.run.tips ??= 0;
     state.run.priorTips ??= 0;
     state.run.lastTip ??= null;
+    if (legacyRoads) {
+      if (!onRoad(state.run.van)) state.run = restartDay(state.run, design.globals);
+      else {
+        for (const car of state.run.traffic) car.progress = migrateTrafficProgress(car.lane, car.progress);
+        state.run.roadLayoutVersion = ROAD_LAYOUT_VERSION;
+      }
+    }
     settleWeek(state.run, design.globals);
   }
 

@@ -6,7 +6,7 @@ Choose one ride at a time from the morning request list. Stop over the stripes a
 
 A week has five days. The HUD and menus show weekly airport passengers and cash. Take at least 200 passengers to the airport to earn a single $500 payment at the end of day five. Hotel rides pay $15 per passenger at drop-off. Review the day’s trips, tips, crashes and repair costs and choose **Start next day**. After quota pay, the week ends with one $450 living bill. The summary shows the week’s tips, the bill, the amount still owed and your remaining cash. If cash is short, it all goes toward the bill and the unpaid amount carries forward. At the next week’s end, you must cover both the amount carried and the new bill. If you miss the quota or fall short while carrying debt, the run ends and you can choose **Start again**. Otherwise, choose **Start next week** to carry your cash or shortfall forward and reset the passenger count.
 
-**Restart day** resets today’s trips, luggage, earnings, charges and clock, keeping the earlier days’ progress and repeating today’s seeded requests and traffic. **Restart run** asks for confirmation before resetting the week, passengers and cash. The SDK saves progress in Open Game Maker. The standalone preview stores its SDK save in this browser when local storage is available. Restored shifts keep their saved pace, progress and requests. New shifts use the current settings.
+**Restart day** resets today’s trips, luggage, earnings, charges and clock, keeping the earlier days’ progress and repeating today’s seeded requests and traffic. **Restart run** asks for confirmation before resetting the week, passengers and cash. The SDK saves progress in Open Game Maker. The standalone preview stores its SDK save in this browser when local storage is available. Restored shifts keep their saved pace, progress and requests. An older save with the van off the current roads restarts that day and keeps earlier progress. New shifts use the current settings.
 
 Open **Help** from the HUD or a menu for directions, controls and shift rules. On a controller, press Start while driving and select Help in the Pause menu. Use **Next** and **Previous** to page through the instructions.
 
@@ -22,7 +22,24 @@ The proposed defaults are a $20 ticket for crossing on red and a $20 repair for 
 
 Up cruises at 75% of top speed (about 45 km/h) by default. Down takes priority over Up and Gas and slows the van before backing up. Left and Right steer. Gas accelerates harder and drives forward to top speed on its own. Release Gas while holding Up to ease back to cruise. Brake overrides Up, Down and Gas. It slows the van firmly in either direction and holds it at a stop. You can still steer while moving. Release the driving inputs to coast.
 
-The Open Game Maker editor exposes global sliders for van handling, traffic, trips and money. The shift duration, request mix, group sizes and hotel pay take effect when a day is created. The proposed default shift duration is 500 seconds (8 minutes 20 seconds). The default list offers four 12-passenger airport groups and one hotel group of one to three passengers. The hosted game and standalone preview both use Open Game Maker’s floating joystick and hold buttons for Gas and Brake.
+The Open Game Maker editor exposes global sliders for van handling, traffic, trips and money. The shift duration, request mix, group sizes and hotel pay take effect when a day is created. The proposed default shift duration is 520 seconds (8 minutes 40 seconds). The default list offers four 12-passenger airport groups and one hotel group of one to three passengers. The hosted game and standalone preview both use Open Game Maker’s floating joystick and hold buttons for Gas and Brake.
+
+## Roads to the airport
+
+- Follow the green overhead **Airport ↑** signs along the four-lane highway.
+- Yield to vehicles already circling the roundabout. Drive counter-clockwise and take the second exit when heading to the airport.
+- Pass under the overpass. The pillars and work barriers count as scenery impacts and carry a proposed $20 repair charge.
+- At the **Road work** sign, slow down and stay between the cones and barriers. Cones topple without a repair charge.
+
+The signal-obeying scripted driver delivered 240 airport passengers on each of seeds 1–5 with zero crashes or red-light tickets. On seed 1, putting the hotel first every day delivered 216. Adding 22 seconds to each loading stop in that strategy missed the quota.
+
+| Scripted trip, seed 1 | Real seconds including pickup, luggage, boarding and lights |
+| --- | ---: |
+| Shift start to airport | 79–108 |
+| Airport to airport | 84–125 |
+| Shift start to hotel | 49–68 |
+| Airport to hotel | 64–70 |
+| Hotel to airport | 118–158 |
 
 ## Loading luggage
 
@@ -36,15 +53,17 @@ The proposed defaults are two to four seeded bags per group and a 50% chance of 
 
 ## Airport district and optional art
 
-From the repository root, run `node scripts/sync-assets.mjs` with the supplied packs unpacked in `assets-library/`. Run it before building or starting Vite. It stages 24 files (1,306,985 bytes, including six licence files) into the ignored `games/shuttle-simulator/public/assets/` directory. Art loads after the game is ready and uses the original stand-ins wherever files are missing.
+From the repository root, run `node scripts/sync-assets.mjs` with the supplied packs unpacked in `assets-library/`. Run it before building or starting Vite. It stages 29 files (1,446,425 bytes, including six licence files) into the ignored `games/shuttle-simulator/public/assets/` directory. Art loads after the game is ready and uses the original stand-ins wherever files are missing.
 
 The sync uses Shuttle Kit’s minibus, derived from Kenney’s Car Kit. The game renders it in neutral greys and plays its animated rear door. The sync also uses Kenney’s Car Kit 3.1, Mini Characters 1.0, City Kit Roads 2.1 and Road Block Kit 2.0. The benches and streetlights are from Kay Lousberg’s KayKit City Builder Bits 1.0. All six packs are CC0. The warehouses, loading docks, hangars, containers, tanks, fences, parked trucks and aircraft use the game’s own geometry in both builds. The optional art and industrial scenery are the current preview assets. If you synced an earlier build, move the old staged `kenney-city-kit-suburban` folder out of `public/assets/` before building again. With reduced motion enabled, the waiting characters hold their pose and disappear as they board.
 
-The two road models, palette and licence use 59,303 bytes. Layout tests check tile seams and the driver’s view at the bays, airport junctions and all eight signal approaches across five viewports with all 14 traffic slots enabled. The scene test estimates these peak counts from the camera frustum, including a boarding view. The game’s render-info hook reports actual renderer counts during browser checks.
+Layout tests check pavement seams and the driver’s view at the bays, four road types, airport junctions and eight signal approaches across five viewports with all 14 traffic slots enabled. The scene test estimates these peak counts from the camera frustum, including a boarding view. The game’s render-info hook reports actual renderer counts during browser checks.
 
 | Phone viewport | Geometry only (draw calls / triangles) | With optional art (draw calls / triangles) |
 | --- | ---: | ---: |
-| 320 × 568 | 95 / 26,960 | 84 / 39,938 |
-| 667 × 375 | 112 / 27,122 | 91 / 41,163 |
+| 320 × 568 | 92 / 27,982 | 88 / 40,852 |
+| 667 × 375 | 108 / 28,102 | 97 / 42,025 |
 
 The full pickup browser test saves `test-results/onfoot-*.png` and `test-results/drive.png`.
+
+The road preview test uses the state-restore hook to capture `road-highway.png`, `road-roundabout.png`, `road-overpass.png` and `road-construction.png` in `test-results/`.

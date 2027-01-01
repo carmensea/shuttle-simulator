@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createScene } from '../src/scene.js';
 import { createArtScope } from '../src/scene-art.js';
-import { AIRPORT, buildings, EAST, LANE, NORTH, PICKUP, SOUTH, TILE_SIZE, hitsCity, roadTiles } from '../src/city.js';
+import { AIRPORT, buildings, EAST, LANE, NORTH, PICKUP, SOUTH, TILE_SIZE, hitsCity, roadTiles, roadViews, roundaboutPaths } from '../src/city.js';
+import { HIGHWAY, ROUNDABOUT, ROUNDABOUT_HALF } from '../src/road-layout.js';
 import { signals } from '../src/signals.js';
 import { acceptRequest, createRun, stepRun } from '../src/sim.js';
 import { DEFAULT_DESIGN } from '../src/tuning.js';
@@ -117,7 +118,7 @@ describe('scene art', () => {
           const file = readAsset(path);
           return loader.parseAsync(new Uint8Array(file).buffer, `/assets/${path.slice(0, path.lastIndexOf('/') + 1)}`);
         });
-        expect(installed).toEqual(Array(11).fill(true));
+        expect(installed).toEqual(Array(16).fill(true));
         const tiles = view.scene.getObjectByName('road-tiles')!;
         expect(tiles.visible).toBe(true);
         expect(view.scene.getObjectByName('fallback-roads')?.visible).toBe(false);
@@ -136,6 +137,28 @@ describe('scene art', () => {
           }
         }
       }
+      view.scene.updateMatrixWorld(true);
+      const roadSurfaces: Mesh[] = [];
+      for (const name of ['road-features', 'road-tiles', 'fallback-roads']) {
+        view.scene.getObjectByName(name)!.traverseVisible((node) => {
+          if (node instanceof Mesh) roadSurfaces.push(node);
+        });
+      }
+      const down = new Raycaster(undefined, new Vector3(0, -1, 0));
+      const seams = [HIGHWAY.from, HIGHWAY.to].map((x) => ({ x, z: NORTH + LANE })).concat(
+        [-1, 1].map((side) => ({ x: ROUNDABOUT.x + side * ROUNDABOUT_HALF, z: SOUTH - LANE })),
+      );
+      for (const { x, z } of seams) {
+        for (const gap of [-0.001, 0.001]) {
+          down.ray.origin.set(x + gap, 0.5, z);
+          expect(down.intersectObjects(roadSurfaces)[0]?.point.y, `seam at ${x}, ${z}`).toBeCloseTo(0, 3);
+        }
+      }
+      for (const { x, z } of roundaboutPaths.flat()) {
+        down.ray.origin.set(x, 0.5, z);
+        expect(down.intersectObjects(roadSurfaces)[0]?.point.y, `lane at ${x}, ${z}`).toBeCloseTo(0, 2);
+      }
+
       expect(view.camera.position.toArray()).toEqual([expect.closeTo(.4125), expect.closeTo(1.63), expect.closeTo(.55)]);
 
       const district = view.scene.getObjectByName('industrial-district')!;
@@ -215,6 +238,13 @@ describe('scene art', () => {
           run.phase = phase;
           run.active = { slot: 0, passengers: 12, destination: 'airport', pay: 0 };
           Object.assign(run.van, { x, z, yaw });
+          view.sync(run, tuning);
+          view.scene.updateMatrixWorld(true);
+          measure();
+        }
+
+        for (const pose of Object.values(roadViews)) {
+          Object.assign(run.van, pose);
           view.sync(run, tuning);
           view.scene.updateMatrixWorld(true);
           measure();

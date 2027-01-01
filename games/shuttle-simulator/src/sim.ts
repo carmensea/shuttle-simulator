@@ -2,9 +2,10 @@ import { FIXED_DT, SeededRng } from '@gm/sdk/core';
 
 import {
   AIRPORT, HOTEL, PICKUP, ROAD_HALF, START, carRadius, clamp, distance, hitsCity, inZone,
-  lanePose, lanes, vanRadius, type Lane, type Point,
+  lanePose, lanes, roundaboutSpans, SOUTH, vanRadius, type Lane, type Point,
 } from './city.js';
 import { boardedCount, createLoadingStop, headingTo, luggageGuidance, luggageTarget, PARKED_X, seatPosition, walk, type LoadingStop } from './luggage.js';
+import { ROUNDABOUT, WORK_ZONE, workCones } from './road-layout.js';
 import { lightAt, signalPosition, signals, trafficStops } from './signals.js';
 import { AIRPORT_QUOTA, DEFAULT_DESIGN, WEEK_BONUS, WEEK_DAYS, type Tuning } from './tuning.js';
 
@@ -52,7 +53,11 @@ interface WeekSettlement {
   cashLeft: number;
 }
 
+export const ROAD_LAYOUT_VERSION = 1;
+
 export interface RunState {
+  roadLayoutVersion?: number;
+  toppledCones?: number;
   seed: number;
   day: number;
   week: number;
@@ -134,7 +139,7 @@ export function createRun(
     };
   });
   return {
-    seed, day, week, priorAirportPeople, openingMoney, carriedShortfall, settlement: null,
+    roadLayoutVersion: ROAD_LAYOUT_VERSION, seed, day, week, priorAirportPeople, openingMoney, carriedShortfall, settlement: null,
     priorUnpaidCharges, priorRepairTotal, cashSpent: 0, repairTotal: 0, ticketTotal: 0, lastCharge: null,
     loading: null, tips: 0, priorTips, lastTip: null,
     phase: 'requests', durationTicks: Math.round(tuning['day.seconds'] / FIXED_DT),
@@ -270,6 +275,11 @@ function drive(state: RunState, input: DriveInput, tuning: Tuning): void {
       charge(state, 'ticket', tuning['money.ticket']);
     }
   }
+  if (travel && Math.abs(next.x) < ROAD_HALF && next.z < WORK_ZONE.from + 4 && next.z > WORK_ZONE.to - 4) {
+    workCones.forEach((cone, index) => {
+      if (distance(next, cone) < vanRadius + 0.3) state.toppledCones = (state.toppledCones ?? 0) | (1 << index);
+    });
+  }
   Object.assign(van, next, { yaw });
   if (!hitsCity(van, vanRadius + 0.35) && cars.every((car) => distance(van, car) > clearance + 0.35)) {
     state.crashContact = false;
@@ -283,6 +293,23 @@ function advanceTraffic(state: RunState, tuning: Tuning): void {
   for (const [index, car] of cars.entries()) {
     let metres = tuning['traffic.speed'] * (1 + car.pace * tuning['traffic.variation']) * FIXED_DT;
     const length = lanes[car.lane].length;
+    const { start, end, merge } = roundaboutSpans[car.lane]!;
+    const wrapped = ((car.progress % length) + length) % length;
+    const approaching = car.lane === 0 ? start - wrapped : wrapped - end;
+    if ((wrapped >= start && wrapped <= end) || (approaching >= 0 && approaching < 8)) {
+      metres = Math.min(metres, 6.5 * FIXED_DT);
+    }
+    // Yield before the mouth if the shuttle is circulating towards this entry.
+    if (approaching >= -0.1 && approaching < 8) {
+      const dx = state.van.x - ROUNDABOUT.x;
+      const dz = state.van.z - SOUTH;
+      if (Math.abs(Math.hypot(dx, dz) - ROUNDABOUT.radius) < 4) {
+        const angle = Math.atan2(dz, dx);
+        const mergeAngle = Math.atan2(merge.z - SOUTH, merge.x - ROUNDABOUT.x);
+        const untilMerge = (angle - mergeAngle + 2 * Math.PI) % (2 * Math.PI);
+        if (untilMerge < 1.4 && Math.cos(state.van.yaw - angle) > 0.4) continue;
+      }
+    }
     const direction = car.lane === 0 ? 1 : -1;
     for (const { signal, progress: stop } of trafficStops[car.lane]!) {
       if (lightAt(signal, state.elapsedTicks) !== 'red') continue;
@@ -293,17 +320,21 @@ function advanceTraffic(state: RunState, tuning: Tuning): void {
     const progress = car.progress + direction * metres;
     const from = poses[index]!;
     const next = lanePose(car.lane, progress);
+    const dx = next.x - from.x;
+    const dz = next.z - from.z;
+    const lengthSquared = dx * dx + dz * dz;
     const blockedBy = (obstacle: Point, clearance: number) => {
-      const dx = next.x - from.x;
-      const dz = next.z - from.z;
-      const along = ((obstacle.x - from.x) * dx + (obstacle.z - from.z) * dz) / (dx * dx + dz * dz);
+      const ox = obstacle.x - from.x;
+      const oz = obstacle.z - from.z;
+      if (Math.abs(ox) > clearance + metres || Math.abs(oz) > clearance + metres) return false;
+      const along = (ox * dx + oz * dz) / lengthSquared;
       // Let a car already near the obstacle move away from it.
       if (along <= 0) return false;
       const fraction = Math.min(along, 1);
-      return distance(obstacle, { x: from.x + dx * fraction, z: from.z + dz * fraction }) < clearance;
+      return (ox - dx * fraction) ** 2 + (oz - dz * fraction) ** 2 < clearance ** 2;
     };
     if (blockedBy(state.van, carRadius + vanRadius + 0.4)) continue;
-    if (cars.some((other, i) => other !== car && other.lane === car.lane &&
+    if (cars.some((other, i) => other !== car &&
       blockedBy(poses[i]!, 2 * carRadius + 0.4))) continue;
     car.progress = progress;
   }
